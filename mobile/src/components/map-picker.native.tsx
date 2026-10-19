@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,7 +16,9 @@ import {
   formatCoords,
   getCurrentCoords,
   reverseGeocodeName,
+  searchPlaces,
   type Coords,
+  type PlaceSuggestion,
 } from "@/lib/geo";
 import {
   DEFAULT_DELTA,
@@ -31,11 +35,16 @@ export default function MapPicker({
   onConfirm,
 }: MapPickerProps) {
   const mapRef = useRef<MapView | null>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resolveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const nameTouched = useRef(false);
+  const suppressResolve = useRef(false);
+  const nearRef = useRef<Coords>(initial ?? FALLBACK_COORDS);
 
   const [center, setCenter] = useState<Coords>(initial ?? FALLBACK_COORDS);
-  const [name, setName] = useState("");
+  const [query, setQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [locating, setLocating] = useState(false);
 
@@ -46,12 +55,18 @@ export default function MapPicker({
 
     const start = initial ?? FALLBACK_COORDS;
 
-    nameTouched.current = false;
+    nearRef.current = start;
+    suppressResolve.current = false;
     setCenter(start);
-    setName("");
+    setQuery("");
+    setSuggestions([]);
+    setShowSuggestions(false);
     void resolveName(start);
 
     return () => {
+      if (searchTimer.current) {
+        clearTimeout(searchTimer.current);
+      }
       if (resolveTimer.current) {
         clearTimeout(resolveTimer.current);
       }
@@ -64,14 +79,9 @@ export default function MapPicker({
 
     try {
       const resolved = await reverseGeocodeName(coords);
-
-      if (!nameTouched.current) {
-        setName(resolved || formatCoords(coords));
-      }
+      setQuery(resolved || formatCoords(coords));
     } catch {
-      if (!nameTouched.current) {
-        setName(formatCoords(coords));
-      }
+      setQuery(formatCoords(coords));
     } finally {
       setResolving(false);
     }
@@ -94,7 +104,71 @@ export default function MapPicker({
     };
 
     setCenter(next);
+
+    if (suppressResolve.current) {
+      suppressResolve.current = false;
+      return;
+    }
+
     scheduleResolve(next);
+  }
+
+  async function runSearch(text: string) {
+    setSearching(true);
+    setShowSuggestions(true);
+
+    try {
+      const results = await searchPlaces(text, nearRef.current);
+      setSuggestions(results);
+    } catch {
+      setSuggestions([]);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function handleQueryChange(text: string) {
+    setQuery(text);
+
+    if (searchTimer.current) {
+      clearTimeout(searchTimer.current);
+    }
+
+    const trimmed = text.trim();
+
+    if (trimmed.length < 3) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
+    searchTimer.current = setTimeout(() => {
+      void runSearch(trimmed);
+    }, 400);
+  }
+
+  function selectSuggestion(suggestion: PlaceSuggestion) {
+    Keyboard.dismiss();
+    setShowSuggestions(false);
+    setSuggestions([]);
+    setQuery(suggestion.name);
+
+    const next = {
+      latitude: suggestion.latitude,
+      longitude: suggestion.longitude,
+    };
+
+    setCenter(next);
+    suppressResolve.current = true;
+
+    mapRef.current?.animateToRegion(
+      {
+        ...next,
+        latitudeDelta: DEFAULT_DELTA,
+        longitudeDelta: DEFAULT_DELTA,
+      },
+      500
+    );
   }
 
   async function useMyLocation() {
@@ -104,7 +178,10 @@ export default function MapPicker({
       const coords = await getCurrentCoords();
 
       if (coords) {
+        nearRef.current = coords;
         setCenter(coords);
+        setShowSuggestions(false);
+
         mapRef.current?.animateToRegion(
           {
             ...coords,
@@ -114,7 +191,8 @@ export default function MapPicker({
           500
         );
 
-        nameTouched.current = false;
+        suppressResolve.current = true;
+        setQuery("");
         void resolveName(coords);
       }
     } catch {
@@ -128,9 +206,12 @@ export default function MapPicker({
     onConfirm({
       latitude: center.latitude,
       longitude: center.longitude,
-      name: name.trim() || formatCoords(center),
+      name: query.trim() || formatCoords(center),
     });
   }
+
+  const showPanel =
+    showSuggestions && (searching || query.trim().length >= 3);
 
   return (
     <Modal
@@ -165,31 +246,98 @@ export default function MapPicker({
           <View pointerEvents="none" style={styles.pinWrap}>
             <Text style={styles.pin}>📍</Text>
           </View>
+
+          <View style={styles.searchWrap}>
+            <View style={styles.searchRow}>
+              <Text style={styles.searchIcon}>🔍</Text>
+
+              <TextInput
+                value={query}
+                onChangeText={handleQueryChange}
+                onFocus={() => {
+                  if (query.trim().length >= 3) {
+                    setShowSuggestions(true);
+                  }
+                }}
+                placeholder="Search club, landmark, area, city or road"
+                placeholderTextColor="#9A968F"
+                style={styles.searchInput}
+                returnKeyType="search"
+                onSubmitEditing={() => {
+                  const trimmed = query.trim();
+                  if (trimmed.length >= 3) {
+                    void runSearch(trimmed);
+                  }
+                }}
+              />
+
+              {searching || resolving ? (
+                <ActivityIndicator
+                  style={styles.searchSpinner}
+                  color="#E85D68"
+                />
+              ) : null}
+            </View>
+
+            {showPanel ? (
+              <View style={styles.suggestionsPanel}>
+                <ScrollView
+                  keyboardShouldPersistTaps="handled"
+                  style={styles.suggestionsScroll}
+                >
+                  {suggestions.length === 0 ? (
+                    <View style={styles.emptyResult}>
+                      <Text style={styles.emptyResultText}>
+                        {searching
+                          ? "Searching…"
+                          : "No matches. Try a nearby landmark, area or city."}
+                      </Text>
+                    </View>
+                  ) : (
+                    suggestions.map((item) => (
+                      <TouchableOpacity
+                        key={item.id}
+                        style={styles.suggestionRow}
+                        onPress={() => selectSuggestion(item)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.suggestionIcon}>📍</Text>
+
+                        <View style={styles.suggestionInfo}>
+                          <Text
+                            style={styles.suggestionName}
+                            numberOfLines={1}
+                          >
+                            {item.name}
+                          </Text>
+
+                          {item.address ? (
+                            <Text
+                              style={styles.suggestionAddress}
+                              numberOfLines={1}
+                            >
+                              {item.address}
+                            </Text>
+                          ) : null}
+                        </View>
+
+                        {typeof item.distanceKm === "number" ? (
+                          <Text style={styles.suggestionDistance}>
+                            {item.distanceKm.toFixed(1)} km
+                          </Text>
+                        ) : null}
+                      </TouchableOpacity>
+                    ))
+                  )}
+                </ScrollView>
+              </View>
+            ) : null}
+          </View>
         </View>
 
         <View style={styles.sheet}>
-          <View style={styles.nameRow}>
-            <TextInput
-              value={name}
-              onChangeText={(text) => {
-                nameTouched.current = true;
-                setName(text);
-              }}
-              placeholder="Location name"
-              placeholderTextColor="#9A968F"
-              style={styles.nameInput}
-            />
-
-            {resolving ? (
-              <ActivityIndicator
-                style={styles.nameSpinner}
-                color="#E85D68"
-              />
-            ) : null}
-          </View>
-
           <Text style={styles.hint}>
-            Drag the map so the pin sits on your spot, then confirm.
+            Search for a place, or drag the map so the pin sits on your spot.
           </Text>
 
           <TouchableOpacity
@@ -280,6 +428,112 @@ const styles = StyleSheet.create({
     marginBottom: 40,
   },
 
+  searchWrap: {
+    position: "absolute",
+    top: 14,
+    left: 14,
+    right: 14,
+  },
+
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 52,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2DFD9",
+    shadowColor: "#000000",
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+
+  searchIcon: {
+    fontSize: 15,
+    marginRight: 8,
+  },
+
+  searchInput: {
+    flex: 1,
+    color: "#171717",
+    fontSize: 14,
+    fontWeight: "600",
+    height: "100%",
+  },
+
+  searchSpinner: {
+    marginLeft: 8,
+  },
+
+  suggestionsPanel: {
+    marginTop: 8,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E2DFD9",
+    overflow: "hidden",
+    shadowColor: "#000000",
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+
+  suggestionsScroll: {
+    maxHeight: 300,
+  },
+
+  suggestionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1EEE8",
+  },
+
+  suggestionIcon: {
+    fontSize: 16,
+    marginRight: 12,
+  },
+
+  suggestionInfo: {
+    flex: 1,
+  },
+
+  suggestionName: {
+    color: "#171717",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+
+  suggestionAddress: {
+    color: "#8A867F",
+    fontSize: 12,
+    marginTop: 2,
+  },
+
+  suggestionDistance: {
+    color: "#E85D68",
+    fontSize: 12,
+    fontWeight: "800",
+    marginLeft: 10,
+  },
+
+  emptyResult: {
+    paddingHorizontal: 14,
+    paddingVertical: 18,
+  },
+
+  emptyResultText: {
+    color: "#8A867F",
+    fontSize: 13,
+    textAlign: "center",
+  },
+
   sheet: {
     paddingHorizontal: 18,
     paddingTop: 16,
@@ -289,33 +543,9 @@ const styles = StyleSheet.create({
     borderTopColor: "#EFECE6",
   },
 
-  nameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E2DFD9",
-    borderRadius: 13,
-    backgroundColor: "#FFFFFF",
-    height: 51,
-    paddingHorizontal: 14,
-  },
-
-  nameInput: {
-    flex: 1,
-    color: "#171717",
-    fontSize: 13,
-    fontWeight: "600",
-    height: "100%",
-  },
-
-  nameSpinner: {
-    marginLeft: 10,
-  },
-
   hint: {
     color: "#9A968F",
     fontSize: 11,
-    marginTop: 8,
     marginBottom: 14,
   },
 

@@ -108,6 +108,21 @@
 ### Quality
 - Mobile `tsc --noEmit`: 0 errors
 
+## Phase 6: Place search in the location picker (Rapido-style)
+### Search
+- The location picker now has a **search box**: type a club/business name, landmark, area, city or road and live suggestions appear as you type (results also on Enter)
+- Each suggestion shows the place name, a short address and its **distance from you**; results are sorted **closest first**, so a chain's nearest branch is preferred
+- Tapping a suggestion drops the pin on it and animates the map; the map stays draggable to fine-tune, and "Use my current location" is still available
+- Backed by the free OpenStreetMap **Photon** service (`searchPlaces()` in `mobile/src/lib/geo.ts`) — no API key needed. It resolves business/POI names, landmarks, towns, roads and addresses
+- Create now defaults the picker to your browsing location, so "closest" is relative to you
+- The web/no-maps fallback picker also supports search (fills name + coordinates)
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+
+### Notes
+- Photon's public endpoint (`https://photon.komoot.io`) is a free demo service. Before heavy production use, self-host Photon or swap `searchPlaces()` for Google Places; the UI is provider-agnostic
+
 ## Next Steps
 - My Hangouts: member management (view/remove members, cancel hangout)
 - Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data

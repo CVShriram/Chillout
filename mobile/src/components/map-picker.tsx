@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,6 +14,8 @@ import {
   formatCoords,
   getCurrentCoords,
   reverseGeocodeName,
+  searchPlaces,
+  type PlaceSuggestion,
 } from "@/lib/geo";
 import {
   FALLBACK_COORDS,
@@ -27,11 +30,17 @@ export default function MapPicker({
   onCancel,
   onConfirm,
 }: MapPickerProps) {
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const start = initial ?? FALLBACK_COORDS;
 
   const [latitude, setLatitude] = useState(String(start.latitude));
   const [longitude, setLongitude] = useState(String(start.longitude));
   const [name, setName] = useState("");
+  const [query, setQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
 
   useEffect(() => {
@@ -40,9 +49,61 @@ export default function MapPicker({
       setLatitude(String(next.latitude));
       setLongitude(String(next.longitude));
       setName("");
+      setQuery("");
+      setSuggestions([]);
+      setShowSuggestions(false);
     }
+
+    return () => {
+      if (searchTimer.current) {
+        clearTimeout(searchTimer.current);
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
+
+  async function runSearch(text: string) {
+    setSearching(true);
+    setShowSuggestions(true);
+
+    try {
+      const results = await searchPlaces(text, initial ?? FALLBACK_COORDS);
+      setSuggestions(results);
+    } catch {
+      setSuggestions([]);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function handleQueryChange(text: string) {
+    setQuery(text);
+
+    if (searchTimer.current) {
+      clearTimeout(searchTimer.current);
+    }
+
+    const trimmed = text.trim();
+
+    if (trimmed.length < 3) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
+    searchTimer.current = setTimeout(() => {
+      void runSearch(trimmed);
+    }, 400);
+  }
+
+  function selectSuggestion(suggestion: PlaceSuggestion) {
+    setLatitude(String(suggestion.latitude));
+    setLongitude(String(suggestion.longitude));
+    setName(suggestion.name);
+    setQuery(suggestion.name);
+    setShowSuggestions(false);
+    setSuggestions([]);
+  }
 
   async function useMyLocation() {
     setLocating(true);
@@ -78,7 +139,10 @@ export default function MapPicker({
     onConfirm({
       latitude: lat,
       longitude: lng,
-      name: name.trim() || formatCoords({ latitude: lat, longitude: lng }),
+      name:
+        name.trim() ||
+        query.trim() ||
+        formatCoords({ latitude: lat, longitude: lng }),
     });
   }
 
@@ -87,6 +151,63 @@ export default function MapPicker({
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <Text style={styles.title}>{title}</Text>
+
+          <Text style={styles.label}>SEARCH PLACE</Text>
+          <TextInput
+            value={query}
+            onChangeText={handleQueryChange}
+            placeholder="e.g. club name, landmark, city, road"
+            placeholderTextColor="#9A968F"
+            style={styles.input}
+          />
+
+          {showSuggestions ? (
+            <View style={styles.suggestionsPanel}>
+              <ScrollView style={styles.suggestionsScroll}>
+                {suggestions.length === 0 ? (
+                  <View style={styles.emptyResult}>
+                    <Text style={styles.emptyResultText}>
+                      {searching
+                        ? "Searching…"
+                        : "No matches. Try a nearby landmark, area or city."}
+                    </Text>
+                  </View>
+                ) : (
+                  suggestions.map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={styles.suggestionRow}
+                      onPress={() => selectSuggestion(item)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.suggestionIcon}>📍</Text>
+
+                      <View style={styles.suggestionInfo}>
+                        <Text style={styles.suggestionName} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+
+                        {item.address ? (
+                          <Text
+                            style={styles.suggestionAddress}
+                            numberOfLines={1}
+                          >
+                            {item.address}
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {typeof item.distanceKm === "number" ? (
+                        <Text style={styles.suggestionDistance}>
+                          {item.distanceKm.toFixed(1)} km
+                        </Text>
+                      ) : null}
+                    </TouchableOpacity>
+                  ))
+                )}
+              </ScrollView>
+            </View>
+          ) : null}
 
           <Text style={styles.label}>LOCATION NAME</Text>
           <TextInput
@@ -200,6 +321,66 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     marginBottom: 12,
+  },
+
+  suggestionsPanel: {
+    marginBottom: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2DFD9",
+    overflow: "hidden",
+  },
+
+  suggestionsScroll: {
+    maxHeight: 220,
+  },
+
+  suggestionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1EEE8",
+  },
+
+  suggestionIcon: {
+    fontSize: 15,
+    marginRight: 10,
+  },
+
+  suggestionInfo: {
+    flex: 1,
+  },
+
+  suggestionName: {
+    color: "#171717",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  suggestionAddress: {
+    color: "#8A867F",
+    fontSize: 11,
+    marginTop: 2,
+  },
+
+  suggestionDistance: {
+    color: "#E85D68",
+    fontSize: 11,
+    fontWeight: "800",
+    marginLeft: 8,
+  },
+
+  emptyResult: {
+    paddingHorizontal: 13,
+    paddingVertical: 16,
+  },
+
+  emptyResultText: {
+    color: "#8A867F",
+    fontSize: 12,
+    textAlign: "center",
   },
 
   row: {

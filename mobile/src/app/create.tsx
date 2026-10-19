@@ -18,6 +18,7 @@ import DateTimeField, {
 } from "@/components/date-time-field";
 import MapPicker from "@/components/map-picker";
 import type { PickedLocation } from "@/lib/geo";
+import { useViewerLocation } from "@/lib/location-context";
 
 const ACTIVITY_TYPES = [
   { name: "Coffee", emoji: "☕" },
@@ -39,6 +40,7 @@ export default function CreateScreen() {
   const [maxMembers, setMaxMembers] = useState("8");
 
   const router = useRouter();
+  const { viewerLocation } = useViewerLocation();
   const [creating, setCreating] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
 
@@ -489,7 +491,7 @@ export default function CreateScreen() {
 
       <MapPicker
         visible={showLocationPicker}
-        initial={location}
+        initial={location ?? viewerLocation}
         title="Where is it?"
         confirmLabel="Set location"
         onCancel={() => setShowLocationPicker(false)}

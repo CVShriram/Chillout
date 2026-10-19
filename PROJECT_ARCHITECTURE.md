@@ -88,10 +88,11 @@ Repo root: `C:\Users\DELL\Desktop\hangout-app`
 
 ## Locations (GPS + map picking)
 - deps: `expo-location`, `react-native-maps` (both in Expo Go SDK 57; no API key needed in Expo Go)
-- `mobile/src/lib/geo.ts`: permission/getCurrentCoords/reverseGeocodeName/formatCoords
+- `mobile/src/lib/geo.ts`: permission/getCurrentCoords/reverseGeocodeName/formatCoords/distanceKm/searchPlaces
 - `mobile/src/lib/location-context.tsx`: `LocationProvider` + `useViewerLocation()`; persists the viewer's browsing location in AsyncStorage (`hangout.viewerLocation`)
 - `mobile/src/components/map-picker.tsx` (fallback, no maps) and `map-picker.native.tsx` (react-native-maps; iOS/Android). Metro picks `.native` on device; the base file keeps TypeScript + web working. Shared props live in `map-picker.types.ts`
 - Home requires a viewer location before showing the feed; Create picks a hangout location on the map and sends `latitude`/`longitude` so it is finalized
+- Place search (Rapido-style): `searchPlaces(query, near)` in `geo.ts` calls the free OpenStreetMap Photon service (`https://photon.komoot.io`) and returns `PlaceSuggestion[]` (name, address, coords, distance), sorted closest-first. The picker debounces typing and shows a tappable suggestion list; tapping drops the pin. No API key; swap the provider (e.g. Google Places) inside `searchPlaces` without touching the UI
 
 ## Discovery / Nearby Feed
 - `GET /activities/nearby?latitude&longitude&radius_km&activity_type` returns activities within the radius **plus** any activity without a finalized location (`distance_km: null`), ordered `distance ASC NULLS LAST, start_time ASC`
