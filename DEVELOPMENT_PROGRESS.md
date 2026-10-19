@@ -95,6 +95,19 @@
 - Backend: `test_discovery.py` 7/7, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
 - Not verifiable in this environment: on-device map rendering / GPS (needs a real device or emulator with location)
 
+## Phase 5: Home feed — vertical scroll (replaces swipe cards)
+### Home
+- Replaced the Tinder-style swipe deck with a **vertical scrolling feed** of hangout cards
+- Each card shows type, title, description, location, time, members, and distance, with two actions:
+  - **"♥ I'm interested"** — sends interest via `POST /activities/{id}/interest`; shows an inline spinner while in flight and switches to a disabled "Requested ✓" state once sent
+  - **"Details"** — opens the full hangout screen (`/activity/[id]`)
+- Removed the swipe deck logic (`Animated`, `PanResponder`, `position`, `currentIndex`, `swipeCard`/`resetCardPosition`, swipe threshold, rotate/opacity interpolations) and the swipe action buttons
+- Added pull-to-refresh and a "No hangouts nearby" empty state with a "Show All" reset
+- Fixes an earlier bug where swiping right to express interest could leave the card stuck offset
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+
 ## Next Steps
 - My Hangouts: member management (view/remove members, cancel hangout)
 - Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data

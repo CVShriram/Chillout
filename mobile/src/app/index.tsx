@@ -1,12 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Animated,
   Dimensions,
   KeyboardAvoidingView,
-  PanResponder,
   Platform,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -28,6 +28,7 @@ const { width } = Dimensions.get("window");
 
 const RADIUS_KM = 25;
 
+
 function nearbyPath(coords: Coords) {
   return (
     "/activities/nearby?latitude=" +
@@ -38,8 +39,6 @@ function nearbyPath(coords: Coords) {
     RADIUS_KM
   );
 }
-
-const SWIPE_THRESHOLD = width * 0.25;
 
 type Activity = {
   id: number;
@@ -106,8 +105,10 @@ export default function HomeScreen() {
 
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [requestedIds, setRequestedIds] = useState<number[]>([]);
+  const [expressingId, setExpressingId] = useState<number | null>(null);
 
   const [showFilters, setShowFilters] = useState(false);
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
@@ -121,8 +122,6 @@ export default function HomeScreen() {
     loading: locationLoading,
     setViewerLocation,
   } = useViewerLocation();
-
-  const position = useRef(new Animated.ValueXY()).current;
 
   useEffect(() => {
     if (viewerLocation) {
@@ -155,23 +154,27 @@ export default function HomeScreen() {
     }
   }
 
-  async function expressInterest() {
-    if (!currentActivity) {
-      return;
-    }
-
+  async function expressInterest(activityId: number) {
     if (!token) {
       Alert.alert("Sign in required", "Please sign in to express interest.");
       return;
     }
 
+    if (requestedIds.includes(activityId)) {
+      return;
+    }
+
     try {
-      await apiFetch(`/activities/${currentActivity.id}/interest`, {
+      setExpressingId(activityId);
+
+      await apiFetch(`/activities/${activityId}/interest`, {
         method: "POST",
         token,
       });
 
-      swipeCard("right");
+      setRequestedIds((ids) =>
+        ids.includes(activityId) ? ids : [...ids, activityId]
+      );
     } catch (err) {
       console.log("INTEREST ERROR:", err);
 
@@ -182,10 +185,10 @@ export default function HomeScreen() {
 
       Alert.alert(
         "Could not send interest",
-        err instanceof Error
-          ? err.message
-          : "Please try again."
+        err instanceof Error ? err.message : "Please try again."
       );
+    } finally {
+      setExpressingId(null);
     }
   }
 
@@ -212,7 +215,6 @@ export default function HomeScreen() {
       const data = await apiFetch<Activity[]>(path, { auth: false });
 
       setActivities(data);
-      setCurrentIndex(0);
     } catch (err) {
       console.log("API ERROR:", err);
 
@@ -247,93 +249,15 @@ export default function HomeScreen() {
     fetchActivities([]);
   }
 
-  function resetCardPosition() {
-    Animated.spring(position, {
-      toValue: {
-        x: 0,
-        y: 0,
-      },
-      useNativeDriver: true,
-    }).start();
+  async function refresh() {
+    setRefreshing(true);
+
+    try {
+      await fetchActivities(selectedTypes);
+    } finally {
+      setRefreshing(false);
+    }
   }
-
-  function swipeCard(direction: "left" | "right") {
-    const destination =
-      direction === "right"
-        ? width * 1.5
-        : -width * 1.5;
-
-    Animated.timing(position, {
-      toValue: {
-        x: destination,
-        y: 0,
-      },
-      duration: 250,
-      useNativeDriver: true,
-    }).start(() => {
-      setCurrentIndex((index) => index + 1);
-
-      position.setValue({
-        x: 0,
-        y: 0,
-      });
-    });
-  }
-
-  const panResponder = useRef(
-    PanResponder.create({
-      /*
-       * IMPORTANT:
-       * We don't capture the initial touch anymore.
-       * This allows buttons inside the card to work.
-       */
-      onStartShouldSetPanResponder: () => false,
-
-      /*
-       * Only take control when the user actually moves
-       * horizontally enough to start a swipe.
-       */
-      onMoveShouldSetPanResponder: (_, gesture) => {
-        return Math.abs(gesture.dx) > 10;
-      },
-
-      onPanResponderMove: (_, gesture) => {
-        position.setValue({
-          x: gesture.dx,
-          y: gesture.dy,
-        });
-      },
-
-      onPanResponderRelease: (_, gesture) => {
-        if (gesture.dx > SWIPE_THRESHOLD) {
-          expressInterest();
-        } else if (gesture.dx < -SWIPE_THRESHOLD) {
-          swipeCard("left");
-        } else {
-          resetCardPosition();
-        }
-      },
-    })
-  ).current;
-
-  const currentActivity = activities[currentIndex];
-
-  const rotate = position.x.interpolate({
-    inputRange: [-width, 0, width],
-    outputRange: ["-12deg", "0deg", "12deg"],
-  });
-
-  const interestedOpacity = position.x.interpolate({
-    inputRange: [0, width * 0.2],
-    outputRange: [0, 1],
-    extrapolate: "clamp",
-  });
-
-  const skipOpacity = position.x.interpolate({
-    inputRange: [-width * 0.2, 0],
-    outputRange: [1, 0],
-    extrapolate: "clamp",
-  });
 
   if (initializing || locationLoading) {
     return (
@@ -618,10 +542,9 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* CARD AREA */}
-      <View style={styles.cardArea}>
-        {/* NO ACTIVITIES */}
-        {activities.length === 0 ? (
+      {/* FEED */}
+      {activities.length === 0 ? (
+        <View style={styles.cardArea}>
           <View style={styles.emptyCard}>
             <View style={styles.emptyMark}>
               <Text style={styles.emptyMarkText}>—</Text>
@@ -633,7 +556,8 @@ export default function HomeScreen() {
 
             <Text style={styles.emptyText}>
               There aren't any activities matching
-              your filters.
+              your filters. Try a different location
+              or clear your filters.
             </Text>
 
             <TouchableOpacity
@@ -646,230 +570,136 @@ export default function HomeScreen() {
               </Text>
             </TouchableOpacity>
           </View>
-        ) : currentIndex >= activities.length ? (
-          /* ALL CARDS FINISHED */
-          <View style={styles.emptyCard}>
-            <View style={styles.emptyMark}>
-              <Text style={styles.emptyMarkText}>✓</Text>
-            </View>
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.feed}
+          contentContainerStyle={styles.feedContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              tintColor="#171717"
+            />
+          }
+        >
+          {activities.map((activity) => {
+            const requested = requestedIds.includes(activity.id);
+            const expressing = expressingId === activity.id;
 
-            <Text style={styles.emptyTitle}>
-              You're all caught up!
-            </Text>
-
-            <Text style={styles.emptyText}>
-              You've gone through all nearby
-              hangouts.
-            </Text>
-
-            <TouchableOpacity
-              style={styles.refreshButton}
-              onPress={() =>
-                fetchActivities(selectedTypes)
-              }
-              activeOpacity={0.8}
-            >
-              <Text style={styles.refreshText}>
-                Find More
-              </Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <>
-            {/* NEXT CARD */}
-            {currentIndex + 1 < activities.length && (
-              <View
-                style={[
-                  styles.card,
-                  styles.nextCard,
-                ]}
-              >
-                <View style={styles.imagePlaceholder}>
+            return (
+              <View key={activity.id} style={styles.feedCard}>
+                <View
+                  style={[
+                    styles.imagePlaceholder,
+                    styles.feedImage,
+                  ]}
+                >
                   <Text style={styles.activityVisualLabel}>
-                    {activities[currentIndex + 1].activity_type.toUpperCase()}
+                    {`${emojiForActivity(activity.activity_type)}  ${activity.activity_type.toUpperCase()}`}
                   </Text>
                 </View>
 
                 <View style={styles.cardContent}>
-                  <Text style={styles.cardTitle}>
-                    {activities[currentIndex + 1].title}
-                  </Text>
-                </View>
-              </View>
-            )}
+                  <View style={styles.titleRow}>
+                    <Text style={styles.cardTitle}>
+                      {activity.title}
+                    </Text>
 
-            {/* CURRENT CARD */}
-            <Animated.View
-              {...panResponder.panHandlers}
-              style={[
-                styles.card,
-                {
-                  transform: [
-                    {
-                      translateX: position.x,
-                    },
-                    {
-                      translateY: position.y,
-                    },
-                    {
-                      rotate: rotate,
-                    },
-                  ],
-                },
-              ]}
-            >
-              {/* INTERESTED SWIPE LABEL */}
-              <Animated.View
-                style={[
-                  styles.swipeLabel,
-                  styles.interestedLabel,
-                  {
-                    opacity: interestedOpacity,
-                  },
-                ]}
-              >
-                <Text style={styles.interestedText}>
-                  INTERESTED
-                </Text>
-              </Animated.View>
+                    <View style={styles.typeBadge}>
+                      <Text style={styles.typeText}>
+                        {activity.activity_type}
+                      </Text>
+                    </View>
+                  </View>
 
-              {/* SKIP SWIPE LABEL */}
-              <Animated.View
-                style={[
-                  styles.swipeLabel,
-                  styles.skipLabel,
-                  {
-                    opacity: skipOpacity,
-                  },
-                ]}
-              >
-                <Text style={styles.skipText}>
-                  SKIP
-                </Text>
-              </Animated.View>
-
-              {/* IMAGE / EMOJI */}
-              <View style={styles.imagePlaceholder}>
-                <Text style={styles.activityVisualLabel}>
-                  {currentActivity.activity_type.toUpperCase()}
-                </Text>
-              </View>
-
-              {/* CARD CONTENT */}
-              <View style={styles.cardContent}>
-                <View style={styles.titleRow}>
-                  <Text style={styles.cardTitle}>
-                    {currentActivity.title}
+                  <Text style={styles.description}>
+                    {activity.description ||
+                      "Come join this hangout!"}
                   </Text>
 
-                  <View style={styles.typeBadge}>
-                    <Text style={styles.typeText}>
-                      {currentActivity.activity_type}
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoIcon}>📍</Text>
+
+                    <Text style={styles.infoText}>
+                      {activity.location_name || "Location nearby"}
                     </Text>
                   </View>
+
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoIcon}>🕐</Text>
+
+                    <Text style={styles.infoText}>
+                      {formatDate(activity.start_time)}
+                    </Text>
+                  </View>
+
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoIcon}>👥</Text>
+
+                    <Text style={styles.infoText}>
+                      {activity.member_count} / {activity.max_members}{" "}
+                      members
+                    </Text>
+                  </View>
+
+                  <View style={styles.distanceRow}>
+                    <Text style={styles.distanceText}>
+                      {typeof activity.distance_km === "number"
+                        ? `${activity.distance_km.toFixed(1)} km away`
+                        : "Location to be decided"}
+                    </Text>
+                  </View>
+
+                  <View style={styles.feedActions}>
+                    <TouchableOpacity
+                      style={[
+                        styles.interestButton,
+                        requested && styles.interestButtonDone,
+                      ]}
+                      onPress={() => expressInterest(activity.id)}
+                      activeOpacity={0.85}
+                      disabled={requested || expressing}
+                    >
+                      {expressing ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.interestButtonText,
+                            requested && styles.interestButtonTextDone,
+                          ]}
+                        >
+                          {requested ? "Requested ✓" : "♥  I'm interested"}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.detailsButtonSmall}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/activity/[id]",
+                          params: { id: String(activity.id) },
+                        })
+                      }
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.detailsButtonSmallText}>
+                        Details
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-
-                <Text style={styles.description}>
-                  {currentActivity.description ||
-                    "Come join this hangout!"}
-                </Text>
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoIcon}>
-                    📍
-                  </Text>
-
-                  <Text style={styles.infoText}>
-                    {currentActivity.location_name ||
-                      "Location nearby"}
-                  </Text>
-                </View>
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoIcon}>
-                    🕐
-                  </Text>
-
-                  <Text style={styles.infoText}>
-                    {formatDate(
-                      currentActivity.start_time
-                    )}
-                  </Text>
-                </View>
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoIcon}>
-                    👥
-                  </Text>
-
-                  <Text style={styles.infoText}>
-                    {currentActivity.member_count} /{" "}
-                    {currentActivity.max_members} members
-                  </Text>
-                </View>
-
-                <View style={styles.distanceRow}>
-                  <Text style={styles.distanceText}>
-                    {typeof currentActivity.distance_km === "number"
-                      ? `${currentActivity.distance_km.toFixed(1)} km away`
-                      : "Location to be decided"}
-                  </Text>
-                </View>
-
-                {/* VIEW DETAILS BUTTON */}
-                <TouchableOpacity
-                  style={styles.detailsButton}
-                  onPress={() =>
-                  router.push({
-                    pathname: "/activity/[id]",
-                    params: {
-                      id: String(currentActivity.id),
-                    },
-                  })
-                }
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.detailsButtonText}>
-                    View Details →
-                  </Text>
-                </TouchableOpacity>
               </View>
-            </Animated.View>
-          </>
-        )}
-      </View>
+            );
+          })}
 
-      {/* SWIPE ACTION BUTTONS */}
-      {currentIndex < activities.length && (
-        <View style={styles.actions}>
-          {/* SKIP */}
-          <TouchableOpacity
-            style={[
-              styles.actionButton,
-              styles.skipButton,
-            ]}
-            onPress={() => swipeCard("left")}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.skipButtonText}>
-              ✕
-            </Text>
-          </TouchableOpacity>
-
-          {/* INTERESTED */}
-          <TouchableOpacity
-            style={[
-              styles.actionButton,
-              styles.interestedButton,
-            ]}
-            onPress={expressInterest}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.interestedButtonText}>
-              ♥
-            </Text>
-          </TouchableOpacity>
-        </View>
+          <Text style={styles.feedFooter}>
+            You're all caught up — scroll back up anytime.
+          </Text>
+        </ScrollView>
       )}
 
       {/* CHANGE LOCATION */}
@@ -1256,6 +1086,98 @@ const styles = StyleSheet.create({
   nextCard: {
     transform: [{ scale: 0.96 }],
     opacity: 0.6,
+  },
+
+  feed: {
+    flex: 1,
+  },
+
+  feedContent: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 32,
+    gap: 16,
+  },
+
+  feedCard: {
+    width: width - 36,
+    alignSelf: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "#D8D5CF",
+    shadowColor: "#000000",
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+
+  feedImage: {
+    height: 120,
+  },
+
+  feedActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 16,
+  },
+
+  interestButton: {
+    flex: 1,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: "#E85D68",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#E85D68",
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+
+  interestButtonDone: {
+    backgroundColor: "#F0EFEC",
+    shadowOpacity: 0,
+    elevation: 0,
+    borderWidth: 1,
+    borderColor: "#D8D5CF",
+  },
+
+  interestButtonText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+
+  interestButtonTextDone: {
+    color: "#686560",
+  },
+
+  detailsButtonSmall: {
+    paddingHorizontal: 22,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#D8D5CF",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  detailsButtonSmallText: {
+    color: "#171717",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+
+  feedFooter: {
+    textAlign: "center",
+    color: "#9A968F",
+    fontSize: 13,
+    marginTop: 8,
   },
 
   imagePlaceholder: {
