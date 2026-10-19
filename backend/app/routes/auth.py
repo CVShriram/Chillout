@@ -4,6 +4,7 @@ from pydantic import BaseModel, EmailStr, Field
 from pwdlib import PasswordHash
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import os
 
 import jwt
 
@@ -24,7 +25,12 @@ security = HTTPBearer()
 # JWT SETTINGS
 # =========================
 
-SECRET_KEY = "hangout-app-development-secret-change-later"
+# Production deployments MUST set JWT_SECRET_KEY in the environment.
+# The fallback is for local development only.
+SECRET_KEY = os.getenv(
+    "JWT_SECRET_KEY",
+    "hangout-app-development-secret-change-later"
+)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 

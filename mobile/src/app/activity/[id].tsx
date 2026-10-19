@@ -10,8 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-
-const API_BASE_URL = "http://172.20.10.2:8000";
+import { ApiError, apiFetch, clearToken, getToken } from "@/lib/api";
 
 type Activity = {
   id: number;
@@ -82,20 +81,18 @@ export default function ActivityDetailsScreen() {
       setLoading(true);
       setError("");
 
-      const response = await fetch(
-        `${API_BASE_URL}/activities/${id}`
-      );
-
-      if (!response.ok) {
-        throw new Error("Failed to load activity");
-      }
-
-      const data: Activity = await response.json();
+      const data = await apiFetch<Activity>(`/activities/${id}`, {
+        auth: false,
+      });
 
       setActivity(data);
     } catch (err) {
       console.log("ACTIVITY DETAILS ERROR:", err);
-      setError("Could not load this hangout.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not load this hangout."
+      );
     } finally {
       setLoading(false);
     }
@@ -107,25 +104,20 @@ export default function ActivityDetailsScreen() {
     try {
       setInterestLoading(true);
 
-      const response = await fetch(
-        `${API_BASE_URL}/activities/${activity.id}/interest`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
+      const token = await getToken();
 
-      const data = await response.json();
-
-      if (!response.ok) {
+      if (!token) {
         Alert.alert(
-          "Couldn't join",
-          data.detail || "Something went wrong."
+          "Sign in required",
+          "Please sign in from the Home tab to join a hangout."
         );
         return;
       }
+
+      await apiFetch(`/activities/${activity.id}/interest`, {
+        method: "POST",
+        token,
+      });
 
       Alert.alert(
         "Request sent! 🎉",
@@ -134,9 +126,15 @@ export default function ActivityDetailsScreen() {
     } catch (err) {
       console.log("INTEREST ERROR:", err);
 
+      if (err instanceof ApiError && err.status === 401) {
+        await clearToken();
+        Alert.alert("Session expired", "Please sign in again.");
+        return;
+      }
+
       Alert.alert(
-        "Connection error",
-        "Could not connect to the server."
+        "Couldn't join",
+        err instanceof Error ? err.message : "Something went wrong."
       );
     } finally {
       setInterestLoading(false);

@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import {
   Alert,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ApiError, apiFetch, clearToken, getToken } from "@/lib/api";
 
 const ACTIVITY_TYPES = [
   { name: "Coffee", emoji: "☕" },
@@ -154,9 +154,7 @@ export default function CreateScreen() {
       return;
     }
 
-    const token = await AsyncStorage.getItem(
-      "hangout_access_token"
-    );
+    const token = await getToken();
 
     if (!token) {
       Alert.alert(
@@ -169,46 +167,20 @@ export default function CreateScreen() {
     try {
       setCreating(true);
 
-      const response = await fetch(
-        "http://172.20.10.2:8000/activities/",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            title: title.trim(),
-            description: description.trim()
-              ? description.trim()
-              : null,
-            activity_type: activityType,
-            location_name: locationName.trim(),
-            start_time: startTimeISO,
-            max_members: Number(maxMembers),
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        if (response.status === 401) {
-          await AsyncStorage.removeItem(
-            "hangout_access_token"
-          );
-
-          Alert.alert(
-            "Session expired",
-            "Please sign in again."
-          );
-          return;
-        }
-
-        throw new Error(
-          data.detail || "Could not create the hangout."
-        );
-      }
+      await apiFetch("/activities/", {
+        method: "POST",
+        token,
+        body: {
+          title: title.trim(),
+          description: description.trim()
+            ? description.trim()
+            : null,
+          activity_type: activityType,
+          location_name: locationName.trim(),
+          start_time: startTimeISO,
+          max_members: Number(maxMembers),
+        },
+      });
 
       Alert.alert(
         "Hangout created",
@@ -224,6 +196,15 @@ export default function CreateScreen() {
       );
     } catch (error) {
       console.log("CREATE ACTIVITY ERROR:", error);
+
+      if (error instanceof ApiError && error.status === 401) {
+        await clearToken();
+        Alert.alert(
+          "Session expired",
+          "Please sign in again."
+        );
+        return;
+      }
 
       Alert.alert(
         "Could not create hangout",

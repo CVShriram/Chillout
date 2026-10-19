@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.database import get_db_connection
 from backend.app.routes.auth import router as auth_router
@@ -7,6 +8,21 @@ from backend.app.routes.activities import router as activities_router
 
 
 app = FastAPI(title="Hangout App API")
+
+
+# =========================
+# CORS
+# =========================
+# Required for Expo web / browser-based debugging.
+# Native mobile fetch is unaffected by CORS.
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # =========================

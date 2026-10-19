@@ -13,14 +13,20 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import {
+  ApiError,
+  apiFetch,
+  clearToken as clearStoredToken,
+  getToken as getStoredToken,
+  setToken as setStoredToken,
+} from "@/lib/api";
 
 const { width } = Dimensions.get("window");
 
-const BASE_API_URL =
-  "http://172.20.10.2:8000/activities/nearby?latitude=13.0827&longitude=80.2707&radius_km=10";
+const NEARBY_PATH =
+  "/activities/nearby?latitude=13.0827&longitude=80.2707&radius_km=10";
 
 const SWIPE_THRESHOLD = width * 0.25;
 
@@ -114,7 +120,7 @@ export default function HomeScreen() {
 
   async function loadSavedToken() {
     try {
-      const savedToken = await AsyncStorage.getItem("hangout_access_token");
+      const savedToken = await getStoredToken();
       setToken(savedToken);
     } catch (err) {
       console.log("TOKEN LOAD ERROR:", err);
@@ -141,56 +147,30 @@ export default function HomeScreen() {
       setAuthError("");
 
       if (authMode === "register") {
-        const registerResponse = await fetch(
-          "http://172.20.10.2:8000/auth/register",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              name: authName.trim(),
-              email,
-              password: authPassword,
-            }),
-          }
-        );
-
-        const registerData = await registerResponse.json();
-
-        if (!registerResponse.ok) {
-          throw new Error(
-            registerData.detail || "Registration failed."
-          );
-        }
-      }
-
-      const loginResponse = await fetch(
-        "http://172.20.10.2:8000/auth/login",
-        {
+        await apiFetch("/auth/register", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
+          auth: false,
+          body: {
+            name: authName.trim(),
             email,
             password: authPassword,
-          }),
+          },
+        });
+      }
+
+      const loginData = await apiFetch<{ access_token: string }>(
+        "/auth/login",
+        {
+          method: "POST",
+          auth: false,
+          body: {
+            email,
+            password: authPassword,
+          },
         }
       );
 
-      const loginData = await loginResponse.json();
-
-      if (!loginResponse.ok) {
-        throw new Error(
-          loginData.detail || "Login failed."
-        );
-      }
-
-      await AsyncStorage.setItem(
-        "hangout_access_token",
-        loginData.access_token
-      );
+      await setStoredToken(loginData.access_token);
 
       setToken(loginData.access_token);
       setAuthPassword("");
@@ -223,36 +203,22 @@ export default function HomeScreen() {
     }
 
     try {
-      const response = await fetch(
-        `http://172.20.10.2:8000/activities/${currentActivity.id}/interest`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        }
-      );
+      await apiFetch(`/activities/${currentActivity.id}/interest`, {
+        method: "POST",
+        token,
+      });
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        if (response.status === 401) {
-          await AsyncStorage.removeItem("hangout_access_token");
-          setToken(null);
-          setAuthError("Your session expired. Please sign in again.");
-          return;
-        }
-
-        throw new Error(
-          data.detail || "Could not express interest."
-        );
-      }
-
-      console.log("INTEREST SUCCESS:", data);
       swipeCard("right");
     } catch (err) {
       console.log("INTEREST ERROR:", err);
+
+      if (err instanceof ApiError && err.status === 401) {
+        await clearStoredToken();
+        setToken(null);
+        setAuthError("Your session expired. Please sign in again.");
+        return;
+      }
+
       Alert.alert(
         "Could not send interest",
         err instanceof Error
@@ -267,24 +233,18 @@ export default function HomeScreen() {
       setLoading(true);
       setError("");
 
-      let url = BASE_API_URL;
+      let path = NEARBY_PATH;
 
       if (types.length > 0) {
-        url =
-          BASE_API_URL +
+        path =
+          NEARBY_PATH +
           "&activity_type=" +
           encodeURIComponent(types.join(","));
       }
 
-      console.log("FETCHING:", url);
+      console.log("FETCHING:", path);
 
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        throw new Error("Failed to fetch activities");
-      }
-
-      const data: Activity[] = await response.json();
+      const data = await apiFetch<Activity[]>(path, { auth: false });
 
       setActivities(data);
       setCurrentIndex(0);
@@ -292,7 +252,9 @@ export default function HomeScreen() {
       console.log("API ERROR:", err);
 
       setError(
-        "Could not connect to the server. Make sure FastAPI is running."
+        err instanceof Error
+          ? err.message
+          : "Could not connect to the server. Make sure FastAPI is running."
       );
     } finally {
       setLoading(false);

@@ -383,12 +383,15 @@ def accept_activity_interest(
     try:
         cursor = connection.cursor()
 
-        # Check activity and verify creator
+        # Check activity and verify creator.
+        # FOR UPDATE serializes concurrent accepts so the
+        # capacity check below cannot be raced into overbooking.
         cursor.execute(
             """
             SELECT creator_id, max_members
             FROM activities
             WHERE id = %s
+            FOR UPDATE
             """,
             (activity_id,)
         )
@@ -659,12 +662,30 @@ def express_interest(
                 )
 
             if status == "accepted":
-                raise HTTPException(
-                    status_code=400,
-                    detail="Your interest has already been accepted"
+                # Accepted AND still a member: nothing to request.
+                # Accepted but membership was removed (user left):
+                # fall through and allow a fresh pending request.
+                cursor.execute(
+                    """
+                    SELECT 1
+                    FROM activity_members
+                    WHERE activity_id = %s
+                      AND user_id = %s
+                    """,
+                    (
+                        activity_id,
+                        user_id
+                    )
                 )
 
-            # If previously rejected, allow the user to express interest again
+                if cursor.fetchone():
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Your interest has already been accepted"
+                    )
+
+            # Previously rejected, or re-joining after leaving:
+            # reset the interest back to pending.
             cursor.execute(
                 """
                 UPDATE activity_interests
@@ -864,84 +885,223 @@ def get_recommended_users(
         connection.close()
 
 # =========================
-# GET SINGLE ACTIVITY
+# GET MY HANGOUTS
 # =========================
+# NOTE: start_time is stored as timestamp-without-time-zone in UTC
+# (the mobile client always sends ISO-8601 UTC strings), so past/future
+# comparisons use (NOW() AT TIME ZONE 'UTC').
 
 @router.get("/me")
 def get_my_activities(user_id: int = Depends(get_current_user)):
     connection = get_db_connection()
+
     try:
         cursor = connection.cursor()
 
-        cursor.execute("""
-            SELECT a.id, a.title, a.description, a.activity_type, a.location_name,
-                   a.start_time, a.max_members,
-                   COUNT(DISTINCT am.user_id) AS member_count,
-                   COUNT(DISTINCT CASE WHEN ai.status = 'pending' THEN ai.user_id END) AS pending_count
+        # Hangouts I created that have not started yet
+        cursor.execute(
+            """
+            SELECT
+                a.id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                COUNT(DISTINCT am.user_id) AS member_count,
+                COUNT(DISTINCT CASE WHEN ai.status = 'pending' THEN ai.user_id END) AS pending_count
             FROM activities a
-            LEFT JOIN activity_members am ON a.id = am.activity_id
-            LEFT JOIN activity_interests ai ON a.id = ai.activity_id
+            LEFT JOIN activity_members am
+                ON a.id = am.activity_id
+            LEFT JOIN activity_interests ai
+                ON a.id = ai.activity_id
             WHERE a.creator_id = %s
-            GROUP BY a.id, a.title, a.description, a.activity_type, a.location_name, a.start_time, a.max_members
+              AND a.start_time >= (NOW() AT TIME ZONE 'UTC')
+            GROUP BY
+                a.id, a.title, a.description, a.activity_type,
+                a.location_name, a.start_time, a.max_members
             ORDER BY a.start_time ASC
-        """, (user_id,))
-        hosted = cursor.fetchall()
+            """,
+            (user_id,)
+        )
 
-        cursor.execute("""
-            SELECT a.id, a.creator_id, a.title, a.description, a.activity_type,
-                   a.location_name, a.start_time, a.max_members,
-                   COUNT(DISTINCT am2.user_id) AS member_count
+        created = cursor.fetchall()
+
+        # Upcoming hangouts I joined as a member (not the creator)
+        cursor.execute(
+            """
+            SELECT
+                a.id,
+                a.creator_id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                COUNT(DISTINCT am2.user_id) AS member_count
             FROM activity_members am
-            JOIN activities a ON a.id = am.activity_id
-            LEFT JOIN activity_members am2 ON a.id = am2.activity_id
-            WHERE am.user_id = %s AND a.creator_id <> %s
-            GROUP BY a.id, a.creator_id, a.title, a.description, a.activity_type,
-                     a.location_name, a.start_time, a.max_members
+            JOIN activities a
+                ON a.id = am.activity_id
+            LEFT JOIN activity_members am2
+                ON a.id = am2.activity_id
+            WHERE am.user_id = %s
+              AND a.creator_id <> %s
+              AND a.start_time >= (NOW() AT TIME ZONE 'UTC')
+            GROUP BY
+                a.id, a.creator_id, a.title, a.description,
+                a.activity_type, a.location_name, a.start_time, a.max_members
             ORDER BY a.start_time ASC
-        """, (user_id, user_id))
+            """,
+            (user_id, user_id)
+        )
+
         joined = cursor.fetchall()
 
-        cursor.execute("""
-            SELECT ai.activity_id, ai.user_id, u.name, a.title, a.activity_type,
-                   a.start_time, ai.created_at
+        # Pending requests from other people, on hangouts I created
+        cursor.execute(
+            """
+            SELECT
+                ai.activity_id,
+                ai.user_id,
+                u.name,
+                a.title,
+                a.activity_type,
+                a.start_time,
+                ai.created_at
             FROM activity_interests ai
-            JOIN activities a ON a.id = ai.activity_id
-            JOIN users u ON u.id = ai.user_id
-            WHERE a.creator_id = %s AND ai.status = 'pending'
+            JOIN activities a
+                ON a.id = ai.activity_id
+            JOIN users u
+                ON u.id = ai.user_id
+            WHERE a.creator_id = %s
+              AND ai.status = 'pending'
             ORDER BY ai.created_at ASC
-        """, (user_id,))
-        requests = cursor.fetchall()
+            """,
+            (user_id,)
+        )
 
-        cursor.execute("""
-            SELECT ai.activity_id, a.title, a.activity_type, a.start_time, ai.status
+        incoming_requests = cursor.fetchall()
+
+        # My own pending requests, on hangouts created by other people
+        cursor.execute(
+            """
+            SELECT
+                ai.activity_id,
+                a.title,
+                a.activity_type,
+                a.start_time,
+                ai.status
             FROM activity_interests ai
-            JOIN activities a ON a.id = ai.activity_id
-            WHERE ai.user_id = %s AND ai.status = 'pending'
+            JOIN activities a
+                ON a.id = ai.activity_id
+            WHERE ai.user_id = %s
+              AND ai.status = 'pending'
+              AND a.creator_id <> %s
             ORDER BY ai.created_at ASC
-        """, (user_id,))
-        outgoing = cursor.fetchall()
+            """,
+            (user_id, user_id)
+        )
+
+        pending_requests = cursor.fetchall()
+
+        # Hangouts I hosted or joined that have already started
+        cursor.execute(
+            """
+            SELECT
+                a.id,
+                a.creator_id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                COUNT(DISTINCT am2.user_id) AS member_count
+            FROM activities a
+            JOIN (
+                SELECT activity_id
+                FROM activity_members
+                WHERE user_id = %s
+
+                UNION
+
+                SELECT id
+                FROM activities
+                WHERE creator_id = %s
+            ) mine
+                ON mine.activity_id = a.id
+            LEFT JOIN activity_members am2
+                ON a.id = am2.activity_id
+            WHERE a.start_time < (NOW() AT TIME ZONE 'UTC')
+            GROUP BY
+                a.id, a.creator_id, a.title, a.description,
+                a.activity_type, a.location_name, a.start_time, a.max_members
+            ORDER BY a.start_time DESC
+            """,
+            (user_id, user_id)
+        )
+
+        past_rows = cursor.fetchall()
 
         return {
-            "hosted": [{
-                "id": r[0], "title": r[1], "description": r[2], "activity_type": r[3],
-                "location_name": r[4], "start_time": r[5], "max_members": r[6],
-                "member_count": r[7], "pending_count": r[8]
-            } for r in hosted],
+            "created": [{
+                "id": r[0],
+                "title": r[1],
+                "description": r[2],
+                "activity_type": r[3],
+                "location_name": r[4],
+                "start_time": r[5],
+                "max_members": r[6],
+                "member_count": r[7],
+                "pending_count": r[8]
+            } for r in created],
+
             "joined": [{
-                "id": r[0], "creator_id": r[1], "title": r[2], "description": r[3],
-                "activity_type": r[4], "location_name": r[5], "start_time": r[6],
-                "max_members": r[7], "member_count": r[8]
+                "id": r[0],
+                "creator_id": r[1],
+                "title": r[2],
+                "description": r[3],
+                "activity_type": r[4],
+                "location_name": r[5],
+                "start_time": r[6],
+                "max_members": r[7],
+                "member_count": r[8]
             } for r in joined],
-            "requests": [{
-                "activity_id": r[0], "user_id": r[1], "user_name": r[2],
-                "activity_title": r[3], "activity_type": r[4], "start_time": r[5],
+
+            "incoming_requests": [{
+                "activity_id": r[0],
+                "user_id": r[1],
+                "user_name": r[2],
+                "activity_title": r[3],
+                "activity_type": r[4],
+                "start_time": r[5],
                 "created_at": r[6]
-            } for r in requests],
-            "outgoing_requests": [{
-                "activity_id": r[0], "activity_title": r[1], "activity_type": r[2],
-                "start_time": r[3], "status": r[4]
-            } for r in outgoing]
+            } for r in incoming_requests],
+
+            "pending_requests": [{
+                "activity_id": r[0],
+                "activity_title": r[1],
+                "activity_type": r[2],
+                "start_time": r[3],
+                "status": r[4]
+            } for r in pending_requests],
+
+            "past": [{
+                "id": r[0],
+                "creator_id": r[1],
+                "title": r[2],
+                "description": r[3],
+                "activity_type": r[4],
+                "location_name": r[5],
+                "start_time": r[6],
+                "max_members": r[7],
+                "member_count": r[8],
+                "role": "creator" if r[1] == user_id else "member"
+            } for r in past_rows]
         }
+
     finally:
         cursor.close()
         connection.close()
@@ -1103,12 +1263,15 @@ def join_activity(
     try:
         cursor = connection.cursor()
 
-        # Get activity capacity
+        # Get activity capacity.
+        # FOR UPDATE serializes concurrent joins so the
+        # capacity check cannot be raced into overbooking.
         cursor.execute(
             """
             SELECT max_members
             FROM activities
             WHERE id = %s
+            FOR UPDATE
             """,
             (activity_id,)
         )
