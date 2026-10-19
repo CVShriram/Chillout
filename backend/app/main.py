@@ -1,10 +1,14 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from backend.app.database import get_db_connection
 from backend.app.routes.auth import router as auth_router
 from backend.app.routes.interests import router as interests_router
 from backend.app.routes.activities import router as activities_router
+from backend.app.routes.community import router as community_router
+from backend.app.routes.media import router as media_router
+from backend.app.storage import MEDIA_ROOT
 
 
 app = FastAPI(title="Hangout App API")
@@ -32,6 +36,20 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(interests_router)
 app.include_router(activities_router)
+app.include_router(community_router)
+app.include_router(media_router)
+
+
+# =========================
+# UPLOADED MEDIA
+# =========================
+# Serves files written by the album endpoints from backend/uploads.
+
+app.mount(
+    "/media",
+    StaticFiles(directory=str(MEDIA_ROOT)),
+    name="media"
+)
 
 
 # =========================

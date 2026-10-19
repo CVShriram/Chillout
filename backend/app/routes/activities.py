@@ -20,7 +20,12 @@ router = APIRouter(
 class ActivityCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
-    activity_type: str = Field(min_length=1, max_length=100)
+
+    # Planless hangouts may omit the type; it defaults to "Hangout".
+    activity_type: Optional[str] = Field(
+        default=None,
+        max_length=100
+    )
 
     # Location is optional because an activity
     # can initially be created without a finalized location.
@@ -28,7 +33,8 @@ class ActivityCreate(BaseModel):
     longitude: Optional[float] = Field(default=None, ge=-180, le=180)
     location_name: Optional[str] = Field(default=None, max_length=255)
 
-    start_time: datetime
+    # Planless hangouts have no time yet; the group decides later.
+    start_time: Optional[datetime] = None
     max_members: int = Field(default=10, ge=2, le=100)
 
 
@@ -75,6 +81,10 @@ def create_activity(
             and activity.location_name is not None
         )
 
+        # A hangout with no decided time yet is "planning".
+        activity_type = (activity.activity_type or "").strip() or "Hangout"
+        start_time = activity.start_time
+
         # Create activity
         if location_finalized:
             cursor.execute(
@@ -110,11 +120,11 @@ def create_activity(
                     user_id,
                     activity.title,
                     activity.description,
-                    activity.activity_type,
+                    activity_type,
                     activity.longitude,
                     activity.latitude,
                     activity.location_name,
-                    activity.start_time,
+                    start_time,
                     activity.max_members
                 )
             )
@@ -148,9 +158,9 @@ def create_activity(
                     user_id,
                     activity.title,
                     activity.description,
-                    activity.activity_type,
+                    activity_type,
                     activity.location_name,
-                    activity.start_time,
+                    start_time,
                     activity.max_members
                 )
             )
@@ -182,9 +192,10 @@ def create_activity(
             "activity": {
                 "id": activity_id,
                 "title": activity.title,
-                "activity_type": activity.activity_type,
+                "activity_type": activity_type,
                 "location_finalized": location_finalized,
-                "max_members": activity.max_members
+                "max_members": activity.max_members,
+                "is_planning": start_time is None
             }
         }
 
@@ -247,7 +258,8 @@ def get_activities():
                 "start_time": row[6],
                 "max_members": row[7],
                 "location_finalized": row[8],
-                "member_count": row[9]
+                "member_count": row[9],
+                "is_planning": row[6] is None
             }
             for row in activities
         ]
@@ -368,7 +380,8 @@ def get_nearby_activities(
                 "max_members": row[7],
                 "location_finalized": row[8],
                 "member_count": row[9],
-                "distance_km": float(row[10]) if row[10] is not None else None
+                "distance_km": float(row[10]) if row[10] is not None else None,
+                "is_planning": row[6] is None
             }
             for row in activities
         ]
@@ -928,11 +941,14 @@ def get_my_activities(user_id: int = Depends(get_current_user)):
             LEFT JOIN activity_interests ai
                 ON a.id = ai.activity_id
             WHERE a.creator_id = %s
-              AND a.start_time >= (NOW() AT TIME ZONE 'UTC')
+              AND (
+                    a.start_time IS NULL
+                    OR a.start_time >= (NOW() AT TIME ZONE 'UTC')
+                  )
             GROUP BY
                 a.id, a.title, a.description, a.activity_type,
                 a.location_name, a.start_time, a.max_members
-            ORDER BY a.start_time ASC
+            ORDER BY a.start_time ASC NULLS FIRST
             """,
             (user_id,)
         )
@@ -959,11 +975,14 @@ def get_my_activities(user_id: int = Depends(get_current_user)):
                 ON a.id = am2.activity_id
             WHERE am.user_id = %s
               AND a.creator_id <> %s
-              AND a.start_time >= (NOW() AT TIME ZONE 'UTC')
+              AND (
+                    a.start_time IS NULL
+                    OR a.start_time >= (NOW() AT TIME ZONE 'UTC')
+                  )
             GROUP BY
                 a.id, a.creator_id, a.title, a.description,
                 a.activity_type, a.location_name, a.start_time, a.max_members
-            ORDER BY a.start_time ASC
+            ORDER BY a.start_time ASC NULLS FIRST
             """,
             (user_id, user_id)
         )
@@ -1066,7 +1085,8 @@ def get_my_activities(user_id: int = Depends(get_current_user)):
                 "start_time": r[5],
                 "max_members": r[6],
                 "member_count": r[7],
-                "pending_count": r[8]
+                "pending_count": r[8],
+                "is_planning": r[5] is None
             } for r in created],
 
             "joined": [{
@@ -1078,7 +1098,8 @@ def get_my_activities(user_id: int = Depends(get_current_user)):
                 "location_name": r[5],
                 "start_time": r[6],
                 "max_members": r[7],
-                "member_count": r[8]
+                "member_count": r[8],
+                "is_planning": r[6] is None
             } for r in joined],
 
             "incoming_requests": [{
@@ -1137,10 +1158,13 @@ def get_activity(activity_id: int):
                 a.start_time,
                 a.max_members,
                 a.location_finalized,
-                COUNT(am.user_id) AS member_count
+                COUNT(am.user_id) AS member_count,
+                u.name AS creator_name
             FROM activities a
             LEFT JOIN activity_members am
                 ON a.id = am.activity_id
+            LEFT JOIN users u
+                ON u.id = a.creator_id
             WHERE a.id = %s
             GROUP BY
                 a.id,
@@ -1151,7 +1175,8 @@ def get_activity(activity_id: int):
                 a.location_name,
                 a.start_time,
                 a.max_members,
-                a.location_finalized
+                a.location_finalized,
+                u.name
             """,
             (activity_id,)
         )
@@ -1174,7 +1199,9 @@ def get_activity(activity_id: int):
             "start_time": activity[6],
             "max_members": activity[7],
             "location_finalized": activity[8],
-            "member_count": activity[9]
+            "member_count": activity[9],
+            "creator_name": activity[10],
+            "is_planning": activity[6] is None
         }
 
     finally:

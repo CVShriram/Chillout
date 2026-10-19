@@ -6,6 +6,9 @@ backend/venv/
 __pycache__/
 *.pyc
 
+# User-uploaded media
+backend/uploads/
+
 # Node
 mobile/node_modules/
 

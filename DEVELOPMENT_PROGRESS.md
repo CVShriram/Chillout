@@ -124,7 +124,26 @@
 ### Notes
 - Photon's public endpoint (`https://photon.komoot.io`) is a free demo service. Before heavy production use, self-host Photon or swap `searchPlaces()` for Google Places; the UI is provider-agnostic
 
+## Phase 7: Hangout community (chat, polls, album, checklist, planless)
+### Backend
+- New migration runner `backend/migrate.py` + `backend/migrations/*.sql` (tracks applied files in `schema_migrations`). `001_activity_community.sql` adds the community tables and makes `activities.start_time` nullable (planless hangouts)
+- New tables: `activity_messages` (chat), `activity_polls` / `activity_poll_options` / `activity_poll_votes` (polls), `activity_media` (shared album), `activity_checklist_items` (prep list)
+- New routes (`community.py`, `media.py`, mounted in `main.py`; uploads served from `backend/uploads` at `/media`):
+  - `GET /activities/{id}/members` (members only; includes creator flag)
+  - `GET/POST /activities/{id}/messages` (group chat, `?after=` for incremental polling)
+  - `POST /activities/{id}/polls`, `POST /activities/{id}/polls/{poll_id}/vote` (single-choice toggle, or multi when `allow_multiple`)
+  - `GET/POST /activities/{id}/checklist`, `PATCH/DELETE /activities/{id}/checklist/{item_id}`
+  - `GET/POST /activities/{id}/media` (multipart upload, 25 MB cap), `DELETE /activities/{id}/media/{media_id}`
+- All community actions require membership (`require_member`); non-members get 403
+- Planless create: `POST /activities/` now accepts an optional `start_time` and `activity_type` (defaults to "Hangout"); `is_planning` is returned (`start_time IS NULL`)
+- `GET /activities/{id}` now also returns `creator_name` and `is_planning`; `/nearby`, `/`, and `/me` include `is_planning`; `/me` keeps planless hangouts in Created/Joined
+- Added `python-multipart` to requirements; `schema.sql` updated
+
+### Quality
+- Backend tests all pass: `test_community.py` 39/39, `test_discovery.py` 7/7, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
+
 ## Next Steps
+- Mobile UI for the community features (chat/polls/album/checklist tabs + planless create)
 - My Hangouts: member management (view/remove members, cancel hangout)
 - Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data
 - Optional: forgot-password / OTP email verification (schema columns already exist)

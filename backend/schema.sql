@@ -49,7 +49,7 @@ CREATE TABLE public.activities (
     activity_type character varying(100) NOT NULL,
     location public.geography(Point,4326),
     location_name character varying(255),
-    start_time timestamp without time zone NOT NULL,
+    start_time timestamp without time zone,
     max_members integer DEFAULT 10,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     location_finalized boolean DEFAULT false
@@ -86,6 +86,103 @@ CREATE TABLE public.activity_interests (
     status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT activity_interests_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'rejected'::character varying])::text[])))
+);
+
+
+--
+-- Name: activity_messages; Type: TABLE; Schema: public; Owner: -
+--
+-- Group chat. See backend/migrations/001_activity_community.sql
+
+CREATE TABLE public.activity_messages (
+    id serial PRIMARY KEY,
+    activity_id integer NOT NULL
+        REFERENCES public.activities(id) ON DELETE CASCADE,
+    user_id integer NOT NULL
+        REFERENCES public.users(id) ON DELETE CASCADE,
+    kind character varying(16) NOT NULL DEFAULT 'text',
+    body text,
+    created_at timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: activity_polls; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_polls (
+    id serial PRIMARY KEY,
+    activity_id integer NOT NULL
+        REFERENCES public.activities(id) ON DELETE CASCADE,
+    message_id integer NOT NULL
+        REFERENCES public.activity_messages(id) ON DELETE CASCADE,
+    question text NOT NULL,
+    created_by integer NOT NULL
+        REFERENCES public.users(id) ON DELETE CASCADE,
+    allow_multiple boolean NOT NULL DEFAULT false,
+    created_at timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: activity_poll_options; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_poll_options (
+    id serial PRIMARY KEY,
+    poll_id integer NOT NULL
+        REFERENCES public.activity_polls(id) ON DELETE CASCADE,
+    label character varying(120) NOT NULL,
+    position integer NOT NULL DEFAULT 0
+);
+
+
+--
+-- Name: activity_poll_votes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_poll_votes (
+    poll_id integer NOT NULL
+        REFERENCES public.activity_polls(id) ON DELETE CASCADE,
+    option_id integer NOT NULL
+        REFERENCES public.activity_poll_options(id) ON DELETE CASCADE,
+    user_id integer NOT NULL
+        REFERENCES public.users(id) ON DELETE CASCADE,
+    created_at timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (option_id, user_id)
+);
+
+
+--
+-- Name: activity_media; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_media (
+    id serial PRIMARY KEY,
+    activity_id integer NOT NULL
+        REFERENCES public.activities(id) ON DELETE CASCADE,
+    user_id integer NOT NULL
+        REFERENCES public.users(id) ON DELETE CASCADE,
+    media_type character varying(10) NOT NULL DEFAULT 'photo',
+    url text NOT NULL,
+    caption text,
+    created_at timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: activity_checklist_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_checklist_items (
+    id serial PRIMARY KEY,
+    activity_id integer NOT NULL
+        REFERENCES public.activities(id) ON DELETE CASCADE,
+    text character varying(200) NOT NULL,
+    done boolean NOT NULL DEFAULT false,
+    created_by integer NOT NULL
+        REFERENCES public.users(id) ON DELETE CASCADE,
+    created_at timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 
