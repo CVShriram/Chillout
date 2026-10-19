@@ -1,0 +1,1273 @@
+from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel, Field
+from typing import Optional
+from datetime import datetime
+
+from backend.app.database import get_db_connection
+from backend.app.routes.auth import get_current_user
+
+
+router = APIRouter(
+    prefix="/activities",
+    tags=["Activities"]
+)
+
+
+# =========================
+# REQUEST MODELS
+# =========================
+
+class ActivityCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: Optional[str] = None
+    activity_type: str = Field(min_length=1, max_length=100)
+
+    # Location is optional because an activity
+    # can initially be created without a finalized location.
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    location_name: Optional[str] = Field(default=None, max_length=255)
+
+    start_time: datetime
+    max_members: int = Field(default=10, ge=2, le=100)
+
+
+class ActivityLocationUpdate(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    location_name: str = Field(min_length=1, max_length=255)
+
+
+# =========================
+# CREATE ACTIVITY
+# =========================
+
+@router.post("/")
+def create_activity(
+    activity: ActivityCreate,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Check that creator exists
+        cursor.execute(
+            """
+            SELECT id
+            FROM users
+            WHERE id = %s
+            """,
+            (user_id,)
+        )
+
+        if not cursor.fetchone():
+            raise HTTPException(
+                status_code=404,
+                detail="User not found"
+            )
+
+        # Determine whether location is finalized
+        location_finalized = (
+            activity.latitude is not None
+            and activity.longitude is not None
+            and activity.location_name is not None
+        )
+
+        # Create activity
+        if location_finalized:
+            cursor.execute(
+                """
+                INSERT INTO activities (
+                    creator_id,
+                    title,
+                    description,
+                    activity_type,
+                    location,
+                    location_name,
+                    start_time,
+                    max_members,
+                    location_finalized
+                )
+                VALUES (
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    ST_SetSRID(
+                        ST_MakePoint(%s, %s),
+                        4326
+                    )::geography,
+                    %s,
+                    %s,
+                    %s,
+                    TRUE
+                )
+                RETURNING id
+                """,
+                (
+                    user_id,
+                    activity.title,
+                    activity.description,
+                    activity.activity_type,
+                    activity.longitude,
+                    activity.latitude,
+                    activity.location_name,
+                    activity.start_time,
+                    activity.max_members
+                )
+            )
+
+        else:
+            cursor.execute(
+                """
+                INSERT INTO activities (
+                    creator_id,
+                    title,
+                    description,
+                    activity_type,
+                    start_time,
+                    max_members,
+                    location_finalized
+                )
+                VALUES (
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    FALSE
+                )
+                RETURNING id
+                """,
+                (
+                    user_id,
+                    activity.title,
+                    activity.description,
+                    activity.activity_type,
+                    activity.start_time,
+                    activity.max_members
+                )
+            )
+
+        activity_id = cursor.fetchone()[0]
+
+        # Creator automatically becomes the first member
+        cursor.execute(
+            """
+            INSERT INTO activity_members (
+                activity_id,
+                user_id
+            )
+            VALUES (
+                %s,
+                %s
+            )
+            """,
+            (
+                activity_id,
+                user_id
+            )
+        )
+
+        connection.commit()
+
+        return {
+            "message": "Activity created successfully",
+            "activity": {
+                "id": activity_id,
+                "title": activity.title,
+                "activity_type": activity.activity_type,
+                "location_finalized": location_finalized,
+                "max_members": activity.max_members
+            }
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# GET ACTIVITIES
+# =========================
+
+@router.get("/")
+def get_activities():
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            SELECT
+                a.id,
+                a.creator_id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                a.location_finalized,
+                COUNT(am.user_id) AS member_count
+            FROM activities a
+            LEFT JOIN activity_members am
+                ON a.id = am.activity_id
+            GROUP BY
+                a.id,
+                a.creator_id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                a.location_finalized
+            ORDER BY a.start_time ASC
+            """
+        )
+
+        activities = cursor.fetchall()
+
+        return [
+            {
+                "id": row[0],
+                "creator_id": row[1],
+                "title": row[2],
+                "description": row[3],
+                "activity_type": row[4],
+                "location_name": row[5],
+                "start_time": row[6],
+                "max_members": row[7],
+                "location_finalized": row[8],
+                "member_count": row[9]
+            }
+            for row in activities
+        ]
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# GET NEARBY ACTIVITIES
+# =========================
+
+@router.get("/nearby")
+def get_nearby_activities(
+    latitude: float,
+    longitude: float,
+    radius_km: float = 5,
+    activity_type: Optional[str] = None
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            SELECT
+                a.id,
+                a.creator_id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                a.location_finalized,
+                COUNT(am.user_id) AS member_count,
+                ROUND(
+                    (
+                        ST_Distance(
+                            a.location,
+                            ST_SetSRID(
+                                ST_MakePoint(%s, %s),
+                                4326
+                            )::geography
+                        ) / 1000
+                    )::numeric,
+                    2
+                ) AS distance_km
+            FROM activities a
+            LEFT JOIN activity_members am
+                ON a.id = am.activity_id
+
+            WHERE a.location_finalized = TRUE
+              AND a.location IS NOT NULL
+
+              AND ST_DWithin(
+                    a.location,
+                    ST_SetSRID(
+                        ST_MakePoint(%s, %s),
+                        4326
+                    )::geography,
+                    %s * 1000
+              )
+
+              AND (
+                    %s IS NULL
+                    OR LOWER(a.activity_type) = ANY(
+                        string_to_array(LOWER(%s), ',')
+                    )
+              )
+
+            GROUP BY
+                a.id,
+                a.creator_id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                a.location_finalized,
+                a.location
+
+            ORDER BY distance_km ASC
+            """,
+            (
+                longitude,
+                latitude,
+                longitude,
+                latitude,
+                radius_km,
+                activity_type,
+                activity_type
+            )
+        )
+
+        activities = cursor.fetchall()
+
+        return [
+            {
+                "id": row[0],
+                "creator_id": row[1],
+                "title": row[2],
+                "description": row[3],
+                "activity_type": row[4],
+                "location_name": row[5],
+                "start_time": row[6],
+                "max_members": row[7],
+                "location_finalized": row[8],
+                "member_count": row[9],
+                "distance_km": float(row[10])
+            }
+            for row in activities
+        ]
+
+    finally:
+        cursor.close()
+        connection.close()
+# =========================
+# EXPRESS INTEREST IN ACTIVITY
+# =========================
+# =========================
+# ACCEPT INTEREST
+# =========================
+
+@router.post("/{activity_id}/interests/{interested_user_id}/accept")
+def accept_activity_interest(
+    activity_id: int,
+    interested_user_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Check activity and verify creator
+        cursor.execute(
+            """
+            SELECT creator_id, max_members
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        creator_id = activity[0]
+        max_members = activity[1]
+
+        if creator_id != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the activity creator can accept interests"
+            )
+
+        # Check if interest exists
+        cursor.execute(
+            """
+            SELECT status
+            FROM activity_interests
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (activity_id, interested_user_id)
+        )
+
+        interest = cursor.fetchone()
+
+        if not interest:
+            raise HTTPException(
+                status_code=404,
+                detail="Interest not found"
+            )
+
+        if interest[0] != "pending":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Interest is already {interest[0]}"
+            )
+
+        # Check activity capacity
+        cursor.execute(
+            """
+            SELECT COUNT(*)
+            FROM activity_members
+            WHERE activity_id = %s
+            """,
+            (activity_id,)
+        )
+
+        member_count = cursor.fetchone()[0]
+
+        if member_count >= max_members:
+            raise HTTPException(
+                status_code=400,
+                detail="Activity is already full"
+            )
+
+        # Mark interest as accepted
+        cursor.execute(
+            """
+            UPDATE activity_interests
+            SET status = 'accepted'
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (activity_id, interested_user_id)
+        )
+
+        # Add user to activity members
+        cursor.execute(
+            """
+            INSERT INTO activity_members (activity_id, user_id)
+            VALUES (%s, %s)
+            ON CONFLICT (activity_id, user_id) DO NOTHING
+            """,
+            (activity_id, interested_user_id)
+        )
+
+        connection.commit()
+
+        return {
+            "message": "Interest accepted successfully",
+            "activity_id": activity_id,
+            "user_id": interested_user_id,
+            "status": "accepted"
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+# =========================
+# REJECT INTEREST
+# =========================
+
+@router.post("/{activity_id}/interests/{interested_user_id}/reject")
+def reject_activity_interest(
+    activity_id: int,
+    interested_user_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Check activity and verify creator
+        cursor.execute(
+            """
+            SELECT creator_id
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        creator_id = activity[0]
+
+        if creator_id != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the activity creator can reject interests"
+            )
+
+        # Check if interest exists
+        cursor.execute(
+            """
+            SELECT status
+            FROM activity_interests
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (activity_id, interested_user_id)
+        )
+
+        interest = cursor.fetchone()
+
+        if not interest:
+            raise HTTPException(
+                status_code=404,
+                detail="Interest not found"
+            )
+
+        if interest[0] != "pending":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Interest is already {interest[0]}"
+            )
+
+        # Mark interest as rejected
+        cursor.execute(
+            """
+            UPDATE activity_interests
+            SET status = 'rejected'
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (activity_id, interested_user_id)
+        )
+
+        connection.commit()
+
+        return {
+            "message": "Interest rejected successfully",
+            "activity_id": activity_id,
+            "user_id": interested_user_id,
+            "status": "rejected"
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+@router.post("/{activity_id}/interest")
+def express_interest(
+    activity_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Get activity details
+        cursor.execute(
+            """
+            SELECT creator_id, max_members
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        creator_id = activity[0]
+
+        # Creator cannot express interest in their own activity
+        if creator_id == user_id:
+            raise HTTPException(
+                status_code=400,
+                detail="You cannot express interest in your own activity"
+            )
+
+        # Check whether user is already a member
+        cursor.execute(
+            """
+            SELECT 1
+            FROM activity_members
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (
+                activity_id,
+                user_id
+            )
+        )
+
+        if cursor.fetchone():
+            raise HTTPException(
+                status_code=400,
+                detail="You are already a member of this activity"
+            )
+
+        # Check whether an interest already exists
+        cursor.execute(
+            """
+            SELECT status
+            FROM activity_interests
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (
+                activity_id,
+                user_id
+            )
+        )
+
+        existing_interest = cursor.fetchone()
+
+        if existing_interest:
+
+            status = existing_interest[0]
+
+            if status == "pending":
+                raise HTTPException(
+                    status_code=400,
+                    detail="You have already expressed interest in this activity"
+                )
+
+            if status == "accepted":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Your interest has already been accepted"
+                )
+
+            # If previously rejected, allow the user to express interest again
+            cursor.execute(
+                """
+                UPDATE activity_interests
+                SET status = 'pending',
+                    created_at = CURRENT_TIMESTAMP
+                WHERE activity_id = %s
+                  AND user_id = %s
+                """,
+                (
+                    activity_id,
+                    user_id
+                )
+            )
+
+        else:
+
+            # Create new interest
+            cursor.execute(
+                """
+                INSERT INTO activity_interests (
+                    activity_id,
+                    user_id,
+                    status
+                )
+                VALUES (
+                    %s,
+                    %s,
+                    'pending'
+                )
+                """,
+                (
+                    activity_id,
+                    user_id
+                )
+            )
+
+        connection.commit()
+
+        return {
+            "message": "Interest expressed successfully",
+            "activity_id": activity_id,
+            "status": "pending"
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+# =========================
+# GET PEOPLE INTERESTED IN ACTIVITY
+# =========================
+
+@router.get("/{activity_id}/interests")
+def get_activity_interests(
+    activity_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Check activity and verify that the current user is the creator
+        cursor.execute(
+            """
+            SELECT creator_id
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        creator_id = activity[0]
+
+        if creator_id != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the activity creator can view interested users"
+            )
+
+        # Get users who expressed interest
+        cursor.execute(
+            """
+            SELECT
+                u.id,
+                u.name,
+                ai.status,
+                ai.created_at
+            FROM activity_interests ai
+            JOIN users u
+                ON u.id = ai.user_id
+            WHERE ai.activity_id = %s
+              AND ai.status = 'pending'
+            ORDER BY ai.created_at ASC
+            """,
+            (activity_id,)
+        )
+
+        interests = cursor.fetchall()
+
+        return [
+            {
+                "user_id": row[0],
+                "name": row[1],
+                "status": row[2],
+                "created_at": row[3]
+            }
+            for row in interests
+        ]
+
+    finally:
+        cursor.close()
+        connection.close()
+# =========================
+# RECOMMENDED USERS
+# =========================
+
+@router.get("/{activity_id}/recommended-users")
+def get_recommended_users(
+    activity_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Get the activity type
+        cursor.execute(
+            """
+            SELECT activity_type
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        activity_type = activity[0]
+
+        # Find users whose interests match the activity type
+        # Exclude:
+        # 1. The current user
+        # 2. Users already in the activity
+        cursor.execute(
+            """
+            SELECT DISTINCT
+                u.id,
+                u.name
+            FROM users u
+            JOIN user_interests ui
+                ON u.id = ui.user_id
+            JOIN interests i
+                ON i.id = ui.interest_id
+            WHERE LOWER(i.name) = LOWER(%s)
+              AND u.id != %s
+              AND u.id NOT IN (
+                  SELECT user_id
+                  FROM activity_members
+                  WHERE activity_id = %s
+              )
+            ORDER BY u.name
+            """,
+            (
+                activity_type,
+                user_id,
+                activity_id
+            )
+        )
+
+        users = cursor.fetchall()
+
+        return [
+            {
+                "id": row[0],
+                "name": row[1]
+            }
+            for row in users
+        ]
+
+    finally:
+        cursor.close()
+        connection.close()
+
+# =========================
+# GET SINGLE ACTIVITY
+# =========================
+
+@router.get("/me")
+def get_my_activities(user_id: int = Depends(get_current_user)):
+    connection = get_db_connection()
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT a.id, a.title, a.description, a.activity_type, a.location_name,
+                   a.start_time, a.max_members,
+                   COUNT(DISTINCT am.user_id) AS member_count,
+                   COUNT(DISTINCT CASE WHEN ai.status = 'pending' THEN ai.user_id END) AS pending_count
+            FROM activities a
+            LEFT JOIN activity_members am ON a.id = am.activity_id
+            LEFT JOIN activity_interests ai ON a.id = ai.activity_id
+            WHERE a.creator_id = %s
+            GROUP BY a.id, a.title, a.description, a.activity_type, a.location_name, a.start_time, a.max_members
+            ORDER BY a.start_time ASC
+        """, (user_id,))
+        hosted = cursor.fetchall()
+
+        cursor.execute("""
+            SELECT a.id, a.creator_id, a.title, a.description, a.activity_type,
+                   a.location_name, a.start_time, a.max_members,
+                   COUNT(DISTINCT am2.user_id) AS member_count
+            FROM activity_members am
+            JOIN activities a ON a.id = am.activity_id
+            LEFT JOIN activity_members am2 ON a.id = am2.activity_id
+            WHERE am.user_id = %s AND a.creator_id <> %s
+            GROUP BY a.id, a.creator_id, a.title, a.description, a.activity_type,
+                     a.location_name, a.start_time, a.max_members
+            ORDER BY a.start_time ASC
+        """, (user_id, user_id))
+        joined = cursor.fetchall()
+
+        cursor.execute("""
+            SELECT ai.activity_id, ai.user_id, u.name, a.title, a.activity_type,
+                   a.start_time, ai.created_at
+            FROM activity_interests ai
+            JOIN activities a ON a.id = ai.activity_id
+            JOIN users u ON u.id = ai.user_id
+            WHERE a.creator_id = %s AND ai.status = 'pending'
+            ORDER BY ai.created_at ASC
+        """, (user_id,))
+        requests = cursor.fetchall()
+
+        cursor.execute("""
+            SELECT ai.activity_id, a.title, a.activity_type, a.start_time, ai.status
+            FROM activity_interests ai
+            JOIN activities a ON a.id = ai.activity_id
+            WHERE ai.user_id = %s AND ai.status = 'pending'
+            ORDER BY ai.created_at ASC
+        """, (user_id,))
+        outgoing = cursor.fetchall()
+
+        return {
+            "hosted": [{
+                "id": r[0], "title": r[1], "description": r[2], "activity_type": r[3],
+                "location_name": r[4], "start_time": r[5], "max_members": r[6],
+                "member_count": r[7], "pending_count": r[8]
+            } for r in hosted],
+            "joined": [{
+                "id": r[0], "creator_id": r[1], "title": r[2], "description": r[3],
+                "activity_type": r[4], "location_name": r[5], "start_time": r[6],
+                "max_members": r[7], "member_count": r[8]
+            } for r in joined],
+            "requests": [{
+                "activity_id": r[0], "user_id": r[1], "user_name": r[2],
+                "activity_title": r[3], "activity_type": r[4], "start_time": r[5],
+                "created_at": r[6]
+            } for r in requests],
+            "outgoing_requests": [{
+                "activity_id": r[0], "activity_title": r[1], "activity_type": r[2],
+                "start_time": r[3], "status": r[4]
+            } for r in outgoing]
+        }
+    finally:
+        cursor.close()
+        connection.close()
+
+
+@router.get("/{activity_id}")
+def get_activity(activity_id: int):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            SELECT
+                a.id,
+                a.creator_id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                a.location_finalized,
+                COUNT(am.user_id) AS member_count
+            FROM activities a
+            LEFT JOIN activity_members am
+                ON a.id = am.activity_id
+            WHERE a.id = %s
+            GROUP BY
+                a.id,
+                a.creator_id,
+                a.title,
+                a.description,
+                a.activity_type,
+                a.location_name,
+                a.start_time,
+                a.max_members,
+                a.location_finalized
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        return {
+            "id": activity[0],
+            "creator_id": activity[1],
+            "title": activity[2],
+            "description": activity[3],
+            "activity_type": activity[4],
+            "location_name": activity[5],
+            "start_time": activity[6],
+            "max_members": activity[7],
+            "location_finalized": activity[8],
+            "member_count": activity[9]
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# FINALIZE / UPDATE LOCATION
+# =========================
+
+@router.patch("/{activity_id}/location")
+def update_activity_location(
+    activity_id: int,
+    location: ActivityLocationUpdate,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Only the creator can finalize the location
+        cursor.execute(
+            """
+            SELECT creator_id
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        if activity[0] != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the activity creator can update the location"
+            )
+
+        cursor.execute(
+            """
+            UPDATE activities
+            SET
+                location = ST_SetSRID(
+                    ST_MakePoint(%s, %s),
+                    4326
+                )::geography,
+                location_name = %s,
+                location_finalized = TRUE
+            WHERE id = %s
+            RETURNING id, location_name, location_finalized
+            """,
+            (
+                location.longitude,
+                location.latitude,
+                location.location_name,
+                activity_id
+            )
+        )
+
+        updated_activity = cursor.fetchone()
+
+        connection.commit()
+
+        return {
+            "message": "Activity location finalized",
+            "activity": {
+                "id": updated_activity[0],
+                "location_name": updated_activity[1],
+                "location_finalized": updated_activity[2]
+            }
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# JOIN ACTIVITY
+# =========================
+
+@router.post("/{activity_id}/join")
+def join_activity(
+    activity_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Get activity capacity
+        cursor.execute(
+            """
+            SELECT max_members
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        max_members = activity[0]
+
+        # Check if already a member
+        cursor.execute(
+            """
+            SELECT 1
+            FROM activity_members
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (
+                activity_id,
+                user_id
+            )
+        )
+
+        if cursor.fetchone():
+            raise HTTPException(
+                status_code=400,
+                detail="You are already a member of this activity"
+            )
+
+        # Count members
+        cursor.execute(
+            """
+            SELECT COUNT(*)
+            FROM activity_members
+            WHERE activity_id = %s
+            """,
+            (activity_id,)
+        )
+
+        member_count = cursor.fetchone()[0]
+
+        if member_count >= max_members:
+            raise HTTPException(
+                status_code=400,
+                detail="Activity is full"
+            )
+
+        # Add member
+        cursor.execute(
+            """
+            INSERT INTO activity_members (
+                activity_id,
+                user_id
+            )
+            VALUES (
+                %s,
+                %s
+            )
+            """,
+            (
+                activity_id,
+                user_id
+            )
+        )
+
+        connection.commit()
+
+        return {
+            "message": "Joined activity successfully",
+            "activity_id": activity_id
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# LEAVE ACTIVITY
+# =========================
+
+@router.delete("/{activity_id}/leave")
+def leave_activity(
+    activity_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Check membership
+        cursor.execute(
+            """
+            SELECT 1
+            FROM activity_members
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (
+                activity_id,
+                user_id
+            )
+        )
+
+        if not cursor.fetchone():
+            raise HTTPException(
+                status_code=400,
+                detail="You are not a member of this activity"
+            )
+
+        # Prevent creator from leaving their own activity
+        cursor.execute(
+            """
+            SELECT creator_id
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        if activity[0] == user_id:
+            raise HTTPException(
+                status_code=400,
+                detail="The creator cannot leave their own activity"
+            )
+
+        cursor.execute(
+            """
+            DELETE FROM activity_members
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (
+                activity_id,
+                user_id
+            )
+        )
+
+        connection.commit()
+
+        return {
+            "message": "Left activity successfully",
+            "activity_id": activity_id
+        }
+
+    finally:
+        cursor.close()
+        connection.close()

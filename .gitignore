@@ -1,0 +1,17 @@
+# Environment variables
+backend/.env
+
+# Python
+backend/venv/
+__pycache__/
+*.pyc
+
+# Node
+mobile/node_modules/
+
+# Expo
+mobile/.expo/
+
+# OS
+.DS_Store
+Thumbs.db
