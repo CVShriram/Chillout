@@ -114,6 +114,7 @@
 - Each suggestion shows the place name, a short address and its **distance from you**; results are sorted **closest first**, so a chain's nearest branch is preferred
 - Tapping a suggestion drops the pin on it and animates the map; the map stays draggable to fine-tune, and "Use my current location" is still available
 - Backed by the free OpenStreetMap **Photon** service (`searchPlaces()` in `mobile/src/lib/geo.ts`) — no API key needed. It resolves business/POI names, landmarks, towns, roads and addresses
+- Results are restricted to a **bounding box (~60 km) around you**, so the search stays local instead of surfacing same-named places in other cities/countries; if nothing is found locally it falls back to a worldwide search sorted nearest-first. Duplicate hits are de-duplicated
 - Create now defaults the picker to your browsing location, so "closest" is relative to you
 - The web/no-maps fallback picker also supports search (fills name + coordinates)
 

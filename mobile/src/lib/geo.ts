@@ -61,38 +61,63 @@ function uniqueParts(parts: (string | undefined)[]): string[] {
  * Forward geocoding / place search.
  *
  * Uses the free OpenStreetMap Photon service (no API key). It understands
- * business/POI names, landmarks, towns, roads and full addresses, and returns
- * several matches. Results are biased towards `near` and sorted by distance so
- * the closest branch of a chain is preferred.
+ * business/POI names, landmarks, towns, roads and full addresses.
+ *
+ * The search is restricted to a bounding box around `near` so results stay
+ * local (the closest branch of a chain wins) instead of surfacing same-named
+ * places in other cities/countries. If the local box finds nothing we retry
+ * worldwide and simply sort by distance.
  *
  * NOTE: this is a public demo endpoint. Before scaling up, point PHOTON_URL at a
  * self-hosted Photon instance or swap this function for Google Places.
  */
 const PHOTON_URL = "https://photon.komoot.io/api/";
 
-export async function searchPlaces(
+const LOCAL_RADIUS_KM = 60;
+
+function buildPhotonParams(
   query: string,
-  near?: Coords | null,
-  limit = 8
-): Promise<PlaceSuggestion[]> {
-  const trimmed = query.trim();
-
-  if (trimmed.length < 3) {
-    return [];
-  }
-
+  limit: number,
+  near: Coords | null,
+  useBbox: boolean
+): string {
   const params = new URLSearchParams({
-    q: trimmed,
-    limit: String(limit * 2),
+    q: query,
+    limit: String(limit),
     lang: "en",
   });
 
   if (near) {
     params.set("lat", String(near.latitude));
     params.set("lon", String(near.longitude));
+
+    if (useBbox) {
+      const span = LOCAL_RADIUS_KM / 111;
+
+      params.set(
+        "bbox",
+        [
+          near.longitude - span,
+          near.latitude - span,
+          near.longitude + span,
+          near.latitude + span,
+        ].join(",")
+      );
+    }
   }
 
-  const response = await fetch(`${PHOTON_URL}?${params.toString()}`);
+  return params.toString();
+}
+
+async function fetchPhotonFeatures(
+  query: string,
+  limit: number,
+  near: Coords | null,
+  useBbox: boolean
+): Promise<unknown[]> {
+  const response = await fetch(
+    `${PHOTON_URL}?${buildPhotonParams(query, limit, near, useBbox)}`
+  );
 
   if (!response.ok) {
     throw new Error(`Place search failed (${response.status})`);
@@ -105,74 +130,119 @@ export async function searchPlaces(
       ? (data as { features?: unknown }).features
       : null;
 
-  if (!Array.isArray(features)) {
+  return Array.isArray(features) ? features : [];
+}
+
+function featureToSuggestion(
+  feature: unknown,
+  index: number,
+  near: Coords | null
+): PlaceSuggestion | null {
+  if (typeof feature !== "object" || feature === null) {
+    return null;
+  }
+
+  const geometry = (feature as { geometry?: unknown }).geometry;
+  const properties = (feature as { properties?: unknown }).properties;
+
+  if (typeof geometry !== "object" || geometry === null) {
+    return null;
+  }
+
+  const coords = (geometry as { coordinates?: unknown }).coordinates;
+
+  if (!Array.isArray(coords) || coords.length < 2) {
+    return null;
+  }
+
+  const longitude = coords[0];
+  const latitude = coords[1];
+
+  if (typeof latitude !== "number" || typeof longitude !== "number") {
+    return null;
+  }
+
+  const props =
+    typeof properties === "object" && properties !== null
+      ? (properties as Record<string, unknown>)
+      : {};
+
+  const pick = (key: string): string | undefined => {
+    const value = props[key];
+    return typeof value === "string" ? value : undefined;
+  };
+
+  const address = uniqueParts([
+    pick("street"),
+    pick("housenumber"),
+    pick("locality"),
+    pick("district"),
+    pick("city"),
+    pick("state"),
+    pick("country"),
+  ]).join(", ");
+
+  const name =
+    pick("name") || pick("street") || pick("city") || address || "Unnamed place";
+
+  return {
+    id: `${latitude.toFixed(5)},${longitude.toFixed(5)},${index}`,
+    name,
+    address,
+    latitude,
+    longitude,
+    distanceKm: near ? distanceKm(near, { latitude, longitude }) : undefined,
+  };
+}
+
+export async function searchPlaces(
+  query: string,
+  near?: Coords | null,
+  limit = 8
+): Promise<PlaceSuggestion[]> {
+  const trimmed = query.trim();
+
+  if (trimmed.length < 3) {
     return [];
   }
 
+  const reference = near ?? null;
+
+  let features = await fetchPhotonFeatures(
+    trimmed,
+    limit * 2,
+    reference,
+    Boolean(reference)
+  );
+
+  if (features.length === 0 && reference) {
+    features = await fetchPhotonFeatures(trimmed, limit * 2, reference, false);
+  }
+
+  const seen = new Set<string>();
   const results: PlaceSuggestion[] = [];
 
   features.forEach((feature, index) => {
-    if (typeof feature !== "object" || feature === null) {
+    const suggestion = featureToSuggestion(feature, index, reference);
+
+    if (!suggestion) {
       return;
     }
 
-    const geometry = (feature as { geometry?: unknown }).geometry;
-    const properties = (feature as { properties?: unknown }).properties;
+    const key = `${suggestion.latitude.toFixed(4)},${suggestion.longitude.toFixed(
+      4
+    )}`;
 
-    if (typeof geometry !== "object" || geometry === null) {
+    if (seen.has(key)) {
       return;
     }
 
-    const coords = (geometry as { coordinates?: unknown }).coordinates;
-
-    if (!Array.isArray(coords) || coords.length < 2) {
-      return;
-    }
-
-    const longitude = coords[0];
-    const latitude = coords[1];
-
-    if (typeof latitude !== "number" || typeof longitude !== "number") {
-      return;
-    }
-
-    const props =
-      typeof properties === "object" && properties !== null
-        ? (properties as Record<string, unknown>)
-        : {};
-
-    const pick = (key: string): string | undefined => {
-      const value = props[key];
-      return typeof value === "string" ? value : undefined;
-    };
-
-    const address = uniqueParts([
-      pick("street"),
-      pick("housenumber"),
-      pick("locality"),
-      pick("district"),
-      pick("city"),
-      pick("state"),
-      pick("country"),
-    ]).join(", ");
-
-    const name =
-      pick("name") || pick("street") || pick("city") || address || "Unnamed place";
-
-    results.push({
-      id: `${latitude.toFixed(6)},${longitude.toFixed(6)},${index}`,
-      name,
-      address,
-      latitude,
-      longitude,
-      distanceKm: near ? distanceKm(near, { latitude, longitude }) : undefined,
-    });
+    seen.add(key);
+    results.push(suggestion);
   });
 
-  if (near) {
-    results.sort(
-      (a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0)
-    );
+  if (reference) {
+    results.sort((a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0));
   }
 
   return results.slice(0, limit);
