@@ -16,12 +16,28 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useViewerLocation } from "@/lib/location-context";
+import {
+  getCurrentLocationWithName,
+  type Coords,
+} from "@/lib/geo";
 import AuthForm from "@/components/auth-form";
+import MapPicker from "@/components/map-picker";
 
 const { width } = Dimensions.get("window");
 
-const NEARBY_PATH =
-  "/activities/nearby?latitude=13.0827&longitude=80.2707&radius_km=10";
+const RADIUS_KM = 25;
+
+function nearbyPath(coords: Coords) {
+  return (
+    "/activities/nearby?latitude=" +
+    coords.latitude +
+    "&longitude=" +
+    coords.longitude +
+    "&radius_km=" +
+    RADIUS_KM
+  );
+}
 
 const SWIPE_THRESHOLD = width * 0.25;
 
@@ -96,13 +112,48 @@ export default function HomeScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
 
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [locating, setLocating] = useState(false);
+
   const { token, initializing } = useAuth();
+  const {
+    viewerLocation,
+    loading: locationLoading,
+    setViewerLocation,
+  } = useViewerLocation();
 
   const position = useRef(new Animated.ValueXY()).current;
 
   useEffect(() => {
-    fetchActivities([]);
-  }, []);
+    if (viewerLocation) {
+      fetchActivities([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewerLocation?.latitude, viewerLocation?.longitude]);
+
+  async function useMyLocation() {
+    setLocating(true);
+
+    try {
+      const location = await getCurrentLocationWithName();
+
+      if (location) {
+        await setViewerLocation(location);
+      } else {
+        Alert.alert(
+          "Location unavailable",
+          "We couldn't get your location. Please allow location access or pick a spot on the map."
+        );
+      }
+    } catch {
+      Alert.alert(
+        "Location unavailable",
+        "Something went wrong getting your location. Try picking a spot on the map."
+      );
+    } finally {
+      setLocating(false);
+    }
+  }
 
   async function expressInterest() {
     if (!currentActivity) {
@@ -139,15 +190,19 @@ export default function HomeScreen() {
   }
 
   async function fetchActivities(types: string[]) {
+    if (!viewerLocation) {
+      return;
+    }
+
     try {
       setLoading(true);
       setError("");
 
-      let path = NEARBY_PATH;
+      let path = nearbyPath(viewerLocation);
 
       if (types.length > 0) {
         path =
-          NEARBY_PATH +
+          path +
           "&activity_type=" +
           encodeURIComponent(types.join(","));
       }
@@ -280,7 +335,7 @@ export default function HomeScreen() {
     extrapolate: "clamp",
   });
 
-  if (initializing || loading) {
+  if (initializing || locationLoading) {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.center}>
@@ -290,7 +345,79 @@ export default function HomeScreen() {
           />
 
           <Text style={styles.loadingText}>
-            Finding hangouts...
+            Getting things ready...
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!viewerLocation) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.locationGate}>
+          <Text style={styles.locationGateEmoji}>📍</Text>
+
+          <Text style={styles.locationGateTitle}>
+            Where are you?
+          </Text>
+
+          <Text style={styles.locationGateText}>
+            Set your location and we'll show you the
+            hangouts closest to you first.
+          </Text>
+
+          <TouchableOpacity
+            style={styles.locationGatePrimary}
+            onPress={useMyLocation}
+            activeOpacity={0.85}
+            disabled={locating}
+          >
+            {locating ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.locationGatePrimaryText}>
+                Use my current location
+              </Text>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.locationGateSecondary}
+            onPress={() => setShowLocationPicker(true)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.locationGateSecondaryText}>
+              Choose on map
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <MapPicker
+          visible={showLocationPicker}
+          title="Set your location"
+          confirmLabel="Use this location"
+          onCancel={() => setShowLocationPicker(false)}
+          onConfirm={async (location) => {
+            setShowLocationPicker(false);
+            await setViewerLocation(location);
+          }}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.center}>
+          <ActivityIndicator
+            size="large"
+            color="#171717"
+          />
+
+          <Text style={styles.loadingText}>
+            Finding hangouts near you...
           </Text>
         </View>
       </SafeAreaView>
@@ -320,6 +447,21 @@ export default function HomeScreen() {
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* LOCATION BAR */}
+      <TouchableOpacity
+        style={styles.locationBar}
+        onPress={() => setShowLocationPicker(true)}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.locationBarIcon}>📍</Text>
+
+        <Text style={styles.locationBarText} numberOfLines={1}>
+          {viewerLocation.name}
+        </Text>
+
+        <Text style={styles.locationBarChange}>Change</Text>
+      </TouchableOpacity>
 
       {/* FILTER TABS */}
       <View style={styles.filters}>
@@ -730,6 +872,19 @@ export default function HomeScreen() {
         </View>
       )}
 
+      {/* CHANGE LOCATION */}
+      <MapPicker
+        visible={showLocationPicker}
+        initial={viewerLocation}
+        title="Set your location"
+        confirmLabel="Use this location"
+        onCancel={() => setShowLocationPicker(false)}
+        onConfirm={async (location) => {
+          setShowLocationPicker(false);
+          await setViewerLocation(location);
+        }}
+      />
+
       {/* AUTH OVERLAY */}
       {!token && !initializing && (
         <View style={styles.authOverlay}>
@@ -761,6 +916,99 @@ const styles = StyleSheet.create({
     color: "#171717",
     marginTop: 15,
     fontSize: 16,
+  },
+
+  locationGate: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 34,
+  },
+
+  locationGateEmoji: {
+    fontSize: 54,
+    marginBottom: 16,
+  },
+
+  locationGateTitle: {
+    color: "#171717",
+    fontSize: 24,
+    fontWeight: "900",
+    letterSpacing: -0.4,
+    marginBottom: 8,
+  },
+
+  locationGateText: {
+    color: "#6D6A66",
+    fontSize: 14,
+    textAlign: "center",
+    lineHeight: 20,
+    marginBottom: 28,
+  },
+
+  locationGatePrimary: {
+    width: "100%",
+    height: 56,
+    borderRadius: 16,
+    backgroundColor: "#E85D68",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+
+  locationGatePrimaryText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  locationGateSecondary: {
+    width: "100%",
+    height: 56,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E3E0DB",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  locationGateSecondaryText: {
+    color: "#171717",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  locationBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: 20,
+    marginBottom: 12,
+    paddingHorizontal: 14,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E3E0DB",
+  },
+
+  locationBarIcon: {
+    fontSize: 14,
+    marginRight: 7,
+  },
+
+  locationBarText: {
+    flex: 1,
+    color: "#171717",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+
+  locationBarChange: {
+    color: "#E85D68",
+    fontSize: 11,
+    fontWeight: "800",
+    marginLeft: 8,
   },
 
   header: {

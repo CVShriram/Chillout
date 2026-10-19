@@ -71,12 +71,35 @@
 - Mobile `tsc --noEmit`: 0 errors
 - Backend: `test_discovery.py` 7/7, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
 
+## Phase 4: Real locations (device GPS + map picker)
+### Dependencies / config
+- Added `expo-location` and `react-native-maps` (both Expo Go compatible in SDK 57; no API key needed in Expo Go)
+- Added the `expo-location` config plugin with a when-in-use permission message
+
+### New building blocks (mobile)
+- `mobile/src/lib/geo.ts`: permission + current position helpers, reverse geocoding to a short place name, coordinate formatting
+- `mobile/src/lib/location-context.tsx`: `LocationProvider` / `useViewerLocation()` — the viewer's browsing location, persisted in AsyncStorage
+- `mobile/src/components/map-picker.tsx` (fallback) + `map-picker.native.tsx` (react-native-maps on iOS/Android): a full-screen map with a fixed centre pin; drag the map to set the spot, live reverse-geocoded name (editable), "Use my current location", and confirm. Shared props in `map-picker.types.ts`
+- `_layout.tsx` wrapped in `LocationProvider`
+
+### Home (discovery feed)
+- The viewer must set their location before browsing: a full-screen gate offers "Use my current location" (device GPS) or "Choose on map"
+- Nearby is now queried with the viewer's real coordinates (radius 25 km) instead of fixed coords, so plans are shown **closest first**
+- A location bar in the header shows the current location and lets the user change it
+
+### Create
+- Location is now chosen on the map (accurate coordinates + resolved name) instead of typed; `latitude`/`longitude` are sent so hangouts get a real, finalized location and sort correctly by distance for other users
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+- Backend: `test_discovery.py` 7/7, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
+- Not verifiable in this environment: on-device map rendering / GPS (needs a real device or emulator with location)
+
 ## Next Steps
 - My Hangouts: member management (view/remove members, cancel hangout)
 - Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data
-- Real-device GPS instead of fixed coordinates
 - Optional: forgot-password / OTP email verification (schema columns already exist)
-- Verify on real device if desired (not possible in current environment)
+- Verify the map/GPS flow on a real device (not possible in current environment)
 
 ## Known Notes
 - Backend must run from repo root: `uvicorn backend.app.main:app`

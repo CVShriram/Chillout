@@ -16,6 +16,8 @@ import { ApiError, apiFetch, clearToken, getToken } from "@/lib/api";
 import DateTimeField, {
   formatDateTime,
 } from "@/components/date-time-field";
+import MapPicker from "@/components/map-picker";
+import type { PickedLocation } from "@/lib/geo";
 
 const ACTIVITY_TYPES = [
   { name: "Coffee", emoji: "☕" },
@@ -32,12 +34,13 @@ export default function CreateScreen() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [activityType, setActivityType] = useState("");
-  const [locationName, setLocationName] = useState("");
+  const [location, setLocation] = useState<PickedLocation | null>(null);
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [maxMembers, setMaxMembers] = useState("8");
 
   const router = useRouter();
   const [creating, setCreating] = useState(false);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
 
   async function handleCreate() {
     if (!title.trim()) {
@@ -56,10 +59,10 @@ export default function CreateScreen() {
       return;
     }
 
-    if (!locationName.trim()) {
+    if (!location) {
       Alert.alert(
         "Missing location",
-        "Tell people where the hangout is."
+        "Pick where the hangout is on the map."
       );
       return;
     }
@@ -104,7 +107,9 @@ export default function CreateScreen() {
             ? description.trim()
             : null,
           activity_type: activityType,
-          location_name: locationName.trim(),
+          location_name: location.name,
+          latitude: location.latitude,
+          longitude: location.longitude,
           start_time: startTimeISO,
           max_members: Number(maxMembers),
         },
@@ -289,21 +294,36 @@ export default function CreateScreen() {
               WHERE?
             </Text>
 
-            <View style={styles.inputWithIcon}>
+            <TouchableOpacity
+              style={styles.inputWithIcon}
+              onPress={() => setShowLocationPicker(true)}
+              activeOpacity={0.8}
+            >
               <View style={styles.fieldIcon}>
                 <Text style={styles.fieldIconText}>
                   ⌖
                 </Text>
               </View>
 
-              <TextInput
-                value={locationName}
-                onChangeText={setLocationName}
-                placeholder="e.g. VIT Chennai"
-                placeholderTextColor="#9A968F"
-                style={styles.iconInput}
-              />
-            </View>
+              <Text
+                style={
+                  location
+                    ? styles.iconInput
+                    : styles.iconPlaceholder
+                }
+                numberOfLines={1}
+              >
+                {location
+                  ? location.name
+                  : "Pick a spot on the map"}
+              </Text>
+
+              <Text style={styles.fieldChevron}>›</Text>
+            </TouchableOpacity>
+
+            <Text style={styles.helperText}>
+              Tap to choose the exact location on the map.
+            </Text>
           </View>
 
           {/* DATE / TIME */}
@@ -422,7 +442,7 @@ export default function CreateScreen() {
                 style={styles.previewInfo}
                 numberOfLines={1}
               >
-                {locationName || "Location"}
+                {location ? location.name : "Location"}
               </Text>
             </View>
 
@@ -466,6 +486,18 @@ export default function CreateScreen() {
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <MapPicker
+        visible={showLocationPicker}
+        initial={location}
+        title="Where is it?"
+        confirmLabel="Set location"
+        onCancel={() => setShowLocationPicker(false)}
+        onConfirm={(picked) => {
+          setShowLocationPicker(false);
+          setLocation(picked);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -672,6 +704,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     paddingRight: 12,
+  },
+
+  iconPlaceholder: {
+    flex: 1,
+    color: "#9A968F",
+    fontSize: 12,
+    fontWeight: "600",
+    paddingRight: 12,
+  },
+
+  fieldChevron: {
+    color: "#B0ACA5",
+    fontSize: 20,
+    fontWeight: "700",
+    marginRight: 4,
   },
 
   helperText: {

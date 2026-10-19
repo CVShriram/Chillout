@@ -86,6 +86,13 @@ Repo root: `C:\Users\DELL\Desktop\hangout-app`
 - `activity_members` PK `(activity_id, user_id)` (membership)
 - PostGIS `geography(Point,4326)` for location
 
+## Locations (GPS + map picking)
+- deps: `expo-location`, `react-native-maps` (both in Expo Go SDK 57; no API key needed in Expo Go)
+- `mobile/src/lib/geo.ts`: permission/getCurrentCoords/reverseGeocodeName/formatCoords
+- `mobile/src/lib/location-context.tsx`: `LocationProvider` + `useViewerLocation()`; persists the viewer's browsing location in AsyncStorage (`hangout.viewerLocation`)
+- `mobile/src/components/map-picker.tsx` (fallback, no maps) and `map-picker.native.tsx` (react-native-maps; iOS/Android). Metro picks `.native` on device; the base file keeps TypeScript + web working. Shared props live in `map-picker.types.ts`
+- Home requires a viewer location before showing the feed; Create picks a hangout location on the map and sends `latitude`/`longitude` so it is finalized
+
 ## Discovery / Nearby Feed
 - `GET /activities/nearby?latitude&longitude&radius_km&activity_type` returns activities within the radius **plus** any activity without a finalized location (`distance_km: null`), ordered `distance ASC NULLS LAST, start_time ASC`
 - Rationale: the Create screen only captures a location *name* (no coordinates), so new hangouts have `location_finalized = FALSE`; including them keeps them discoverable on Home
