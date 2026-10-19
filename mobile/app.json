@@ -40,6 +40,13 @@
         {
           "locationWhenInUsePermission": "Allow $(PRODUCT_NAME) to use your location to show hangouts near you."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to access your photos so you can share them in a hangout album.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera so you can take photos for a hangout album."
+        }
       ]
     ],
     "experiments": {

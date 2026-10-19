@@ -50,6 +50,22 @@ export const API_BASE_URL = resolveApiBaseUrl();
 export const TOKEN_STORAGE_KEY = "hangout_access_token";
 
 /**
+ * Turn a server-stored media path (e.g. `/media/3/abc.jpg`) into an absolute
+ * URL the mobile Image component can load. Absolute URLs pass through.
+ */
+export function resolveMediaUrl(path: string | null | undefined): string {
+  if (!path) {
+    return "";
+  }
+
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+
+  return `${API_BASE_URL}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
+/**
  * Error thrown by apiFetch. `status` is 0 for network/connection failures.
  */
 export class ApiError extends Error {
@@ -213,4 +229,94 @@ export async function apiFetch<T>(
   }
 
   return data as T;
+}
+
+export type UploadFilePart = {
+  uri: string;
+  name: string;
+  type: string;
+};
+
+/**
+ * Upload a single photo/video to a hangout's shared album.
+ *
+ * Uses multipart/form-data, so it cannot go through `apiFetch` (which always
+ * sends JSON). The Authorization header is still attached; the boundary and
+ * content type are set automatically by fetch.
+ */
+export async function uploadActivityMedia(
+  activityId: number | string,
+  file: UploadFilePart,
+  mediaType: "photo" | "video",
+  caption?: string,
+  token?: string | null
+): Promise<unknown> {
+  const bearer = token ?? (await getToken());
+
+  if (!bearer) {
+    throw new ApiError(401, "You need to sign in first.");
+  }
+
+  const form = new FormData();
+
+  form.append("file", {
+    uri: file.uri,
+    name: file.name,
+    type: file.type,
+  } as unknown as Blob);
+
+  form.append("media_type", mediaType);
+
+  if (caption && caption.trim().length > 0) {
+    form.append("caption", caption.trim());
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/activities/${activityId}/media`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${bearer}`,
+        },
+        body: form,
+      }
+    );
+  } catch {
+    throw new ApiError(0, "Could not reach the server to upload.");
+  }
+
+  const text = await response.text();
+  let data: unknown = null;
+
+  if (text.length > 0) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+
+  if (response.status === 401 && unauthorizedHandler) {
+    unauthorizedHandler();
+  }
+
+  if (!response.ok) {
+    let detail = `Upload failed (${response.status}).`;
+
+    if (data && typeof data === "object" && "detail" in data) {
+      const raw = (data as { detail: unknown }).detail;
+
+      if (typeof raw === "string") {
+        detail = raw;
+      }
+    }
+
+    throw new ApiError(response.status, detail);
+  }
+
+  return data;
 }

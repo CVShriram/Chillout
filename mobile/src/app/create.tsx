@@ -38,6 +38,7 @@ export default function CreateScreen() {
   const [location, setLocation] = useState<PickedLocation | null>(null);
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [maxMembers, setMaxMembers] = useState("8");
+  const [isPlanning, setIsPlanning] = useState(false);
 
   const router = useRouter();
   const { viewerLocation } = useViewerLocation();
@@ -53,7 +54,7 @@ export default function CreateScreen() {
       return;
     }
 
-    if (!activityType) {
+    if (!isPlanning && !activityType) {
       Alert.alert(
         "Choose an activity",
         "Select what kind of hangout you're creating."
@@ -61,7 +62,7 @@ export default function CreateScreen() {
       return;
     }
 
-    if (!location) {
+    if (!isPlanning && !location) {
       Alert.alert(
         "Missing location",
         "Pick where the hangout is on the map."
@@ -69,7 +70,7 @@ export default function CreateScreen() {
       return;
     }
 
-    if (!startDate) {
+    if (!isPlanning && !startDate) {
       Alert.alert(
         "Missing time",
         "Pick a date and time for your hangout."
@@ -77,7 +78,7 @@ export default function CreateScreen() {
       return;
     }
 
-    if (startDate.getTime() <= Date.now()) {
+    if (!isPlanning && startDate && startDate.getTime() <= Date.now()) {
       Alert.alert(
         "Time must be in the future",
         "Choose a date and time that hasn't passed yet."
@@ -85,7 +86,25 @@ export default function CreateScreen() {
       return;
     }
 
-    const startTimeISO = startDate.toISOString();
+    const body: Record<string, unknown> = {
+      title: title.trim(),
+      description: description.trim() ? description.trim() : null,
+      max_members: Number(maxMembers),
+    };
+
+    if (activityType) {
+      body.activity_type = activityType;
+    }
+
+    if (location) {
+      body.location_name = location.name;
+      body.latitude = location.latitude;
+      body.longitude = location.longitude;
+    }
+
+    if (!isPlanning && startDate) {
+      body.start_time = startDate.toISOString();
+    }
 
     const token = await getToken();
 
@@ -103,18 +122,7 @@ export default function CreateScreen() {
       await apiFetch("/activities/", {
         method: "POST",
         token,
-        body: {
-          title: title.trim(),
-          description: description.trim()
-            ? description.trim()
-            : null,
-          activity_type: activityType,
-          location_name: location.name,
-          latitude: location.latitude,
-          longitude: location.longitude,
-          start_time: startTimeISO,
-          max_members: Number(maxMembers),
-        },
+        body,
       });
 
       Alert.alert(
@@ -188,6 +196,30 @@ export default function CreateScreen() {
             </View>
           </View>
 
+          {/* PLANNING MODE */}
+          <TouchableOpacity
+            style={[
+              styles.planningToggle,
+              isPlanning && styles.planningToggleActive,
+            ]}
+            onPress={() => setIsPlanning((value) => !value)}
+            activeOpacity={0.85}
+          >
+            <View style={styles.planningTextWrap}>
+              <Text style={styles.planningTitle}>
+                Just an idea — no time yet
+              </Text>
+
+              <Text style={styles.planningSubtitle}>
+                Create it now; decide the date and place together.
+              </Text>
+            </View>
+
+            <View style={[styles.switch, isPlanning && styles.switchOn]}>
+              <View style={[styles.knob, isPlanning && styles.knobOn]} />
+            </View>
+          </TouchableOpacity>
+
           {/* TITLE */}
           <View style={styles.section}>
             <Text style={styles.label}>
@@ -211,7 +243,9 @@ export default function CreateScreen() {
           {/* ACTIVITY TYPE */}
           <View style={styles.section}>
             <Text style={styles.label}>
-              WHAT ARE YOU DOING?
+              {isPlanning
+                ? "WHAT ARE YOU DOING? (OPTIONAL)"
+                : "WHAT ARE YOU DOING?"}
             </Text>
 
             <View style={styles.typeGrid}>
@@ -293,7 +327,7 @@ export default function CreateScreen() {
           {/* LOCATION */}
           <View style={styles.section}>
             <Text style={styles.label}>
-              WHERE?
+              {isPlanning ? "WHERE? (OPTIONAL)" : "WHERE?"}
             </Text>
 
             <TouchableOpacity
@@ -334,14 +368,25 @@ export default function CreateScreen() {
               WHEN?
             </Text>
 
-            <DateTimeField
-              value={startDate}
-              onChange={setStartDate}
-            />
+            {isPlanning ? (
+              <View style={styles.planningNote}>
+                <Text style={styles.planningNoteText}>
+                  🗓️ No date yet — this hangout will show as
+                  &quot;Planning stage&quot; while you decide.
+                </Text>
+              </View>
+            ) : (
+              <>
+                <DateTimeField
+                  value={startDate}
+                  onChange={setStartDate}
+                />
 
-            <Text style={styles.helperText}>
-              Tap to pick a date and time from the calendar.
-            </Text>
+                <Text style={styles.helperText}>
+                  Tap to pick a date and time from the calendar.
+                </Text>
+              </>
+            )}
           </View>
 
           {/* MAX MEMBERS */}
@@ -457,7 +502,11 @@ export default function CreateScreen() {
                 style={styles.previewInfo}
                 numberOfLines={1}
               >
-                {startDate ? formatDateTime(startDate) : "Date & time"}
+                {isPlanning
+                  ? "Planning stage"
+                  : startDate
+                    ? formatDateTime(startDate)
+                    : "Date & time"}
               </Text>
             </View>
           </View>
@@ -565,6 +614,84 @@ const styles = StyleSheet.create({
   sparkle: {
     color: "#E85D68",
     fontSize: 25,
+  },
+
+  /* PLANNING MODE */
+
+  planningToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E5E2DC",
+    paddingHorizontal: 15,
+    paddingVertical: 14,
+    marginBottom: 22,
+  },
+
+  planningToggleActive: {
+    backgroundColor: "#FFF1F2",
+    borderColor: "#E85D68",
+  },
+
+  planningTextWrap: {
+    flex: 1,
+  },
+
+  planningTitle: {
+    color: "#171717",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  planningSubtitle: {
+    color: "#8A867F",
+    fontSize: 11,
+    marginTop: 3,
+    lineHeight: 15,
+  },
+
+  switch: {
+    width: 46,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "#E2DFD9",
+    padding: 3,
+    justifyContent: "center",
+  },
+
+  switchOn: {
+    backgroundColor: "#E85D68",
+  },
+
+  knob: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#FFFFFF",
+  },
+
+  knobOn: {
+    alignSelf: "flex-end",
+  },
+
+  planningNote: {
+    borderRadius: 13,
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#F3C6CA",
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+
+  planningNoteText: {
+    color: "#B8434E",
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: "600",
   },
 
   /* SECTIONS */

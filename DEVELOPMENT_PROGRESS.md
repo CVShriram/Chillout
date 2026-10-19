@@ -139,11 +139,25 @@
 - `GET /activities/{id}` now also returns `creator_name` and `is_planning`; `/nearby`, `/`, and `/me` include `is_planning`; `/me` keeps planless hangouts in Created/Joined
 - Added `python-multipart` to requirements; `schema.sql` updated
 
+### Mobile
+- Added `expo-image-picker` (~57.0.20) with a photos/camera permission config plugin in `app.json`
+- `src/lib/hangout-types.ts`: shared types for activity, members, chat messages, polls, album, checklist
+- `src/lib/api.ts`: added `resolveMediaUrl()` and `uploadActivityMedia()` (multipart upload with bearer auth)
+- Rebuilt `src/app/activity/[id].tsx` in the white theme: fetches the activity, detects membership (members-only tabs vs. guest view), renders a Chat/Album/Checklist/Info tab bar for members and an info + join view for guests
+- New components under `src/components/hangout/`:
+  - `chat-panel.tsx` — group chat with 4s polling (incremental `?after=`), text messages, and an IG-style poll composer + tappable poll cards (single-choice toggle)
+  - `album-panel.tsx` — shared album grid; pick/upload photos & videos via `expo-image-picker`, video tiles open externally, delete your own uploads
+  - `checklist-panel.tsx` — prep list with add/toggle/delete (author or host can delete)
+  - `info-panel.tsx` — hero, details, planning badge, hosted-by, members list, and join CTA for guests
+- `src/app/create.tsx`: **planless mode** toggle ("Just an idea — no time yet") makes time/location/type optional; omits `start_time` so the hangout is created in the planning stage
+
 ### Quality
 - Backend tests all pass: `test_community.py` 39/39, `test_discovery.py` 7/7, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
+- TypeScript (`mobile/tsconfig.json`): `tsc --noEmit` passes (0 errors)
 
 ## Next Steps
-- Mobile UI for the community features (chat/polls/album/checklist tabs + planless create)
+- Photo/video playback in-app (currently videos open via the OS)
+- Push notifications for chat/poll activity
 - My Hangouts: member management (view/remove members, cancel hangout)
 - Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data
 - Optional: forgot-password / OTP email verification (schema columns already exist)
