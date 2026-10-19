@@ -9,19 +9,14 @@ import {
   Platform,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import {
-  ApiError,
-  apiFetch,
-  clearToken as clearStoredToken,
-  getToken as getStoredToken,
-  setToken as setStoredToken,
-} from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import AuthForm from "@/components/auth-form";
 
 const { width } = Dimensions.get("window");
 
@@ -101,96 +96,13 @@ export default function HomeScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
 
-  // Authentication
-  const [authReady, setAuthReady] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [authName, setAuthName] = useState("");
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState("");
+  const { token, initializing } = useAuth();
 
   const position = useRef(new Animated.ValueXY()).current;
 
   useEffect(() => {
-    loadSavedToken();
     fetchActivities([]);
   }, []);
-
-  async function loadSavedToken() {
-    try {
-      const savedToken = await getStoredToken();
-      setToken(savedToken);
-    } catch (err) {
-      console.log("TOKEN LOAD ERROR:", err);
-    } finally {
-      setAuthReady(true);
-    }
-  }
-
-  async function submitAuth() {
-    const email = authEmail.trim();
-
-    if (!email || !authPassword) {
-      setAuthError("Please enter your email and password.");
-      return;
-    }
-
-    if (authMode === "register" && !authName.trim()) {
-      setAuthError("Please enter your name.");
-      return;
-    }
-
-    try {
-      setAuthLoading(true);
-      setAuthError("");
-
-      if (authMode === "register") {
-        await apiFetch("/auth/register", {
-          method: "POST",
-          auth: false,
-          body: {
-            name: authName.trim(),
-            email,
-            password: authPassword,
-          },
-        });
-      }
-
-      const loginData = await apiFetch<{ access_token: string }>(
-        "/auth/login",
-        {
-          method: "POST",
-          auth: false,
-          body: {
-            email,
-            password: authPassword,
-          },
-        }
-      );
-
-      await setStoredToken(loginData.access_token);
-
-      setToken(loginData.access_token);
-      setAuthPassword("");
-      setAuthError("");
-
-      Alert.alert(
-        authMode === "register" ? "Welcome to Hangout!" : "Welcome back!",
-        "You're now signed in."
-      );
-    } catch (err) {
-      console.log("AUTH ERROR:", err);
-      setAuthError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong."
-      );
-    } finally {
-      setAuthLoading(false);
-    }
-  }
 
   async function expressInterest() {
     if (!currentActivity) {
@@ -198,7 +110,7 @@ export default function HomeScreen() {
     }
 
     if (!token) {
-      setAuthError("Please sign in to express interest.");
+      Alert.alert("Sign in required", "Please sign in to express interest.");
       return;
     }
 
@@ -213,9 +125,7 @@ export default function HomeScreen() {
       console.log("INTEREST ERROR:", err);
 
       if (err instanceof ApiError && err.status === 401) {
-        await clearStoredToken();
-        setToken(null);
-        setAuthError("Your session expired. Please sign in again.");
+        Alert.alert("Session expired", "Please sign in again.");
         return;
       }
 
@@ -370,7 +280,7 @@ export default function HomeScreen() {
     extrapolate: "clamp",
   });
 
-  if (!authReady || loading) {
+  if (initializing || loading) {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.center}>
@@ -822,101 +732,13 @@ export default function HomeScreen() {
       )}
 
       {/* AUTH OVERLAY */}
-      {!token && authReady && (
+      {!token && !initializing && (
         <View style={styles.authOverlay}>
           <KeyboardAvoidingView
             style={styles.authKeyboard}
             behavior={Platform.OS === "ios" ? "padding" : undefined}
           >
-            <View style={styles.authCard}>
-              <Text style={styles.authLogo}>HANGOUT</Text>
-
-              <Text style={styles.authTitle}>
-                {authMode === "login"
-                  ? "Welcome back"
-                  : "Join Hangout"}
-              </Text>
-
-              <Text style={styles.authSubtitle}>
-                {authMode === "login"
-                  ? "Sign in to join hangouts and meet people."
-                  : "Create an account to start joining hangouts."}
-              </Text>
-
-              {authMode === "register" && (
-                <TextInput
-                  style={styles.authInput}
-                  placeholder="Your name"
-                  placeholderTextColor="#718198"
-                  value={authName}
-                  onChangeText={setAuthName}
-                  autoCapitalize="words"
-                />
-              )}
-
-              <TextInput
-                style={styles.authInput}
-                placeholder="Email"
-                placeholderTextColor="#718198"
-                value={authEmail}
-                onChangeText={setAuthEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-
-              <TextInput
-                style={styles.authInput}
-                placeholder="Password"
-                placeholderTextColor="#718198"
-                value={authPassword}
-                onChangeText={setAuthPassword}
-                secureTextEntry
-                autoCapitalize="none"
-              />
-
-              {authError !== "" && (
-                <Text style={styles.authError}>
-                  {authError}
-                </Text>
-              )}
-
-              <TouchableOpacity
-                style={styles.authButton}
-                onPress={submitAuth}
-                disabled={authLoading}
-                activeOpacity={0.8}
-              >
-                {authLoading ? (
-                  <ActivityIndicator color="#F7F6F3" />
-                ) : (
-                  <Text style={styles.authButtonText}>
-                    {authMode === "login"
-                      ? "Sign In"
-                      : "Create Account"}
-                  </Text>
-                )}
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.authSwitch}
-                onPress={() => {
-                  setAuthMode(
-                    authMode === "login"
-                      ? "register"
-                      : "login"
-                  );
-                  setAuthError("");
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.authSwitchText}>
-                  {authMode === "login"
-                    ? "New here? Create an account"
-                    : "Already have an account? Sign in"}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <AuthForm onSuccess={() => fetchActivities(selectedTypes)} />
           </KeyboardAvoidingView>
         </View>
       )}
@@ -1479,90 +1301,5 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     paddingHorizontal: 22,
-  },
-
-  authCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: "#D8D5CF",
-    padding: 24,
-    shadowColor: "#000000",
-    shadowOpacity: 0.10,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 14 },
-    elevation: 12,
-  },
-
-  authLogo: {
-    color: "#171717",
-    fontSize: 24,
-    fontWeight: "900",
-    letterSpacing: 3,
-    textAlign: "center",
-  },
-
-  authTitle: {
-    color: "#171717",
-    fontSize: 25,
-    fontWeight: "800",
-    textAlign: "center",
-    marginTop: 18,
-  },
-
-  authSubtitle: {
-    color: "#6D6A66",
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: "center",
-    marginTop: 7,
-    marginBottom: 20,
-  },
-
-  authInput: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E3E0DB",
-    borderRadius: 14,
-    color: "#171717",
-    paddingHorizontal: 15,
-    paddingVertical: 13,
-    fontSize: 15,
-    marginBottom: 11,
-  },
-
-  authError: {
-    color: "#77736D",
-    fontSize: 13,
-    textAlign: "center",
-    marginBottom: 10,
-  },
-
-  authButton: {
-    backgroundColor: "#E85D68",
-    borderRadius: 15,
-    minHeight: 50,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 4,
-    borderWidth: 1,
-    borderColor: "#FFFFFF",
-  },
-
-  authButtonText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "900",
-  },
-
-  authSwitch: {
-    alignItems: "center",
-    paddingVertical: 15,
-  },
-
-  authSwitchText: {
-    color: "#171717",
-    fontSize: 13,
-    fontWeight: "700",
   },
 });

@@ -63,6 +63,11 @@ class ProfileUpdateRequest(BaseModel):
     )
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=6)
+
+
 # =========================
 # CREATE JWT TOKEN
 # =========================
@@ -363,6 +368,78 @@ def update_my_profile(
                 "email": updated_user[2],
                 "bio": updated_user[3]
             }
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# CHANGE PASSWORD
+# =========================
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            SELECT password_hash
+            FROM users
+            WHERE id = %s
+            """,
+            (user_id,)
+        )
+
+        row = cursor.fetchone()
+
+        if not row:
+            raise HTTPException(
+                status_code=404,
+                detail="User not found"
+            )
+
+        stored_password_hash = row[0]
+
+        # A wrong current password is a client error (400), not an auth
+        # failure (401), so the app does not treat it as an expired session.
+        if not password_hash.verify(
+            payload.current_password,
+            stored_password_hash
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Current password is incorrect"
+            )
+
+        if payload.current_password == payload.new_password:
+            raise HTTPException(
+                status_code=400,
+                detail="New password must be different from the current password"
+            )
+
+        new_password_hash = password_hash.hash(payload.new_password)
+
+        cursor.execute(
+            """
+            UPDATE users
+            SET password_hash = %s
+            WHERE id = %s
+            """,
+            (new_password_hash, user_id)
+        )
+
+        connection.commit()
+
+        return {
+            "message": "Password changed successfully"
         }
 
     finally:

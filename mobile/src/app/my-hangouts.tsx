@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -45,16 +46,20 @@ type PastActivity = BaseActivity & {
   role: "creator" | "member";
 };
 
+type IncomingRequest = {
+  activity_id: number;
+  user_id: number;
+  user_name: string;
+  activity_title: string;
+  activity_type: string;
+  start_time: string | null;
+  created_at: string | null;
+};
+
 type MyHangouts = {
   created: CreatedActivity[];
   joined: JoinedActivity[];
-  incoming_requests: {
-    activity_id: number;
-    user_id: number;
-    user_name: string;
-    activity_title: string;
-    start_time: string | null;
-  }[];
+  incoming_requests: IncomingRequest[];
   pending_requests: PendingRequest[];
   past: PastActivity[];
 };
@@ -111,6 +116,7 @@ export default function MyHangoutsScreen() {
   const [error, setError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [actingOn, setActingOn] = useState<string | null>(null);
 
   const load = useCallback(async (isRefresh: boolean) => {
     if (isRefresh) {
@@ -174,9 +180,43 @@ export default function MyHangoutsScreen() {
     });
   };
 
+  const moderate = async (
+    request: IncomingRequest,
+    action: "accept" | "reject"
+  ) => {
+    const key = `${request.activity_id}-${request.user_id}`;
+    setActingOn(key);
+
+    try {
+      const token = await getToken();
+
+      if (!token) {
+        setSignedOut(true);
+        return;
+      }
+
+      await apiFetch(
+        `/activities/${request.activity_id}/interests/${request.user_id}/${action}`,
+        { method: "POST", token }
+      );
+
+      await load(true);
+    } catch (err) {
+      Alert.alert(
+        action === "accept"
+          ? "Could not accept request"
+          : "Could not decline request",
+        err instanceof Error ? err.message : "Please try again."
+      );
+    } finally {
+      setActingOn(null);
+    }
+  };
+
   const totalHangouts =
     data.created.length +
     data.joined.length +
+    data.incoming_requests.length +
     data.pending_requests.length +
     data.past.length;
 
@@ -317,6 +357,30 @@ export default function MyHangoutsScreen() {
           </Section>
         )}
 
+        {/* REQUESTS TO REVIEW */}
+        {!signedOut && data.incoming_requests.length > 0 && (
+          <Section title="Requests to Review" count={data.incoming_requests.length}>
+            {data.incoming_requests.map((item) => {
+              const key = `${item.activity_id}-${item.user_id}`;
+              const busy = actingOn === key;
+
+              return (
+                <RequestCard
+                  key={key}
+                  emoji={emojiForActivity(item.activity_type)}
+                  title={item.activity_title}
+                  requester={item.user_name}
+                  time={formatDate(item.start_time)}
+                  busy={busy}
+                  onAccept={() => moderate(item, "accept")}
+                  onReject={() => moderate(item, "reject")}
+                  onView={() => openActivity(item.activity_id)}
+                />
+              );
+            })}
+          </Section>
+        )}
+
         {/* PENDING REQUESTS */}
         {!signedOut && data.pending_requests.length > 0 && (
           <Section
@@ -451,6 +515,81 @@ function Card({
         </Text>
 
         {meta ? <Text style={styles.cardMetaSubtle}>{meta}</Text> : null}
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+function RequestCard({
+  emoji,
+  title,
+  requester,
+  time,
+  busy,
+  onAccept,
+  onReject,
+  onView,
+}: {
+  emoji: string;
+  title: string;
+  requester: string;
+  time: string;
+  busy: boolean;
+  onAccept: () => void;
+  onReject: () => void;
+  onView: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      style={styles.requestCard}
+      onPress={onView}
+      activeOpacity={0.9}
+    >
+      <View style={styles.cardVisual}>
+        <Text style={styles.cardEmoji}>{emoji}</Text>
+      </View>
+
+      <View style={styles.cardBody}>
+        <Text style={styles.cardType}>REQUEST</Text>
+        <Text style={styles.cardTitle} numberOfLines={2}>
+          {title}
+        </Text>
+        <Text style={styles.cardMeta} numberOfLines={1}>
+          👤 {requester} wants to join
+        </Text>
+        <Text style={styles.cardMeta} numberOfLines={1}>
+          🕐 {time}
+        </Text>
+
+        <View style={styles.actionRow}>
+          <TouchableOpacity
+            style={[styles.outlineButton, busy && styles.buttonDisabled]}
+            onPress={(e) => {
+              e.stopPropagation();
+              onReject();
+            }}
+            activeOpacity={0.85}
+            disabled={busy}
+          >
+            <Text style={[styles.outlineButtonText, busy && styles.buttonTextDisabled]}>
+              Decline
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.ghostButton, busy && styles.buttonDisabled]}
+            onPress={(e) => {
+              e.stopPropagation();
+              onAccept();
+            }}
+            activeOpacity={0.85}
+            disabled={busy}
+          >
+            <Text style={[styles.ghostButtonText, busy && styles.buttonTextDisabled]}>
+              Accept
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </TouchableOpacity>
   );
@@ -642,6 +781,64 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 6,
     fontWeight: "700",
+  },
+
+  requestCard: {
+    flexDirection: "row",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#E0DDD7",
+    marginBottom: 11,
+    overflow: "hidden",
+    shadowColor: "#000000",
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+
+  actionRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 12,
+  },
+
+  outlineButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#171717",
+    borderRadius: 14,
+    paddingVertical: 9,
+    alignItems: "center",
+  },
+
+  outlineButtonText: {
+    color: "#171717",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  ghostButton: {
+    flex: 1,
+    backgroundColor: "#171717",
+    borderRadius: 14,
+    paddingVertical: 9,
+    alignItems: "center",
+  },
+
+  ghostButtonText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  buttonDisabled: {
+    opacity: 0.4,
+  },
+
+  buttonTextDisabled: {
+    opacity: 0.9,
   },
 
   stateCard: {

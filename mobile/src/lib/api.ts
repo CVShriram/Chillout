@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 /**
@@ -61,8 +62,22 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Token storage.
+ *
+ * Prefers expo-secure-store (encrypted keychain / Android keystore) on native
+ * platforms. SecureStore has no web implementation, so web falls back to
+ * AsyncStorage (which maps to localStorage).
+ */
+
+const USE_SECURE_STORE = Platform.OS !== "web";
+
 export async function getToken(): Promise<string | null> {
   try {
+    if (USE_SECURE_STORE) {
+      return await SecureStore.getItemAsync(TOKEN_STORAGE_KEY);
+    }
+
     return await AsyncStorage.getItem(TOKEN_STORAGE_KEY);
   } catch {
     return null;
@@ -70,11 +85,41 @@ export async function getToken(): Promise<string | null> {
 }
 
 export async function setToken(token: string): Promise<void> {
+  if (USE_SECURE_STORE) {
+    try {
+      await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, token);
+      return;
+    } catch {
+      // Fall through to AsyncStorage if SecureStore is unavailable.
+    }
+  }
+
   await AsyncStorage.setItem(TOKEN_STORAGE_KEY, token);
 }
 
 export async function clearToken(): Promise<void> {
+  if (USE_SECURE_STORE) {
+    try {
+      await SecureStore.deleteItemAsync(TOKEN_STORAGE_KEY);
+    } catch {
+      // Ignore and also clear the AsyncStorage copy below.
+    }
+  }
+
   await AsyncStorage.removeItem(TOKEN_STORAGE_KEY);
+}
+
+/**
+ * Global handler invoked whenever an authenticated request returns 401.
+ * The AuthContext registers a listener so expired sessions sign the user out
+ * from anywhere in the app.
+ */
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
+  unauthorizedHandler = handler;
 }
 
 type ApiFetchOptions = {
@@ -137,6 +182,10 @@ export async function apiFetch<T>(
     } catch {
       data = text;
     }
+  }
+
+  if (response.status === 401 && auth && unauthorizedHandler) {
+    unauthorizedHandler();
   }
 
   if (!response.ok) {

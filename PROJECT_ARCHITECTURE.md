@@ -15,7 +15,7 @@ Repo root: `C:\Users\DELL\Desktop\hangout-app`
 **Auth:** `backend/app/routes/auth.py` (prefix `/auth`)
 - Passwords: `pwdlib.PasswordHash.recommended()` (Argon2id/secure)
 - JWT: HS256 via `PyJWT`, `SECRET_KEY` from `JWT_SECRET_KEY` env (dev fallback), expires 60 min. `get_current_user()` uses `HTTPBearer` and returns `user_id` (int)
-- Endpoints: `POST /register`, `POST /login` (returns `access_token`), `GET /me`, `PATCH /me`
+- Endpoints: `POST /register`, `POST /login` (returns `access_token`), `GET /me`, `PATCH /me` (name/bio), `POST /change-password` (verifies current password; wrong current = 400, short new = 422, reuse = 400)
 
 **Activities:** `backend/app/routes/activities.py` (prefix not set; endpoints are `/activities/*`)
 - `POST /activities/` — create activity; creator auto-joins as member. Supports optional pre-finalized location (lat/lon + location_name) using PostGIS `ST_SetSRID(ST_MakePoint(long,lat),4326)::geography`
@@ -49,9 +49,17 @@ Repo root: `C:\Users\DELL\Desktop\hangout-app`
 **API Client:** `mobile/src/lib/api.ts`
 - `resolveApiBaseUrl()` derives base URL (priority: `Constants.expoConfig?.hostUri` host+`:8000`, `EXPO_PUBLIC_API_URL`, Android emulator `http://10.0.2.2:8000`, fallback `http://localhost:8000`)
 - `TOKEN_STORAGE_KEY="hangout_access_token"`
-- `getToken/setToken/clearToken()` via AsyncStorage
+- `getToken/setToken/clearToken()` — `expo-secure-store` on native, `AsyncStorage` fallback on web
+- `setUnauthorizedHandler()` — global callback invoked when an authenticated request returns 401
 - `ApiError` class
 - `apiFetch<T>(path, options)` attaches Bearer if token present (or `options.auth=false`), sets JSON headers, throws `ApiError` with parsed `detail` on non-2xx
+
+**Auth state:** `mobile/src/lib/auth-context.tsx`
+- `AuthProvider` wraps the app (`src/app/_layout.tsx`); exposes `token`, `user`, `initializing`, `signIn`, `signUp`, `signOut`, `refreshUser`, `updateProfile`, `changePassword`
+- Restores persisted session on cold start via `GET /auth/me`; registers the global 401 handler to sign out on expired sessions
+- Hook: `useAuth()`
+
+**Reusable auth UI:** `mobile/src/components/auth-form.tsx` — login/register card used by Home (overlay) and Profile (signed-out state)
 
 **Navigation:** `mobile/src/app/_layout.tsx` sets up tabs via `app-tabs` (NativeTabs). Tab routes: `(home)/index` (Home), `explore`, `my-hangouts`, `profile`.
 
@@ -60,7 +68,10 @@ Repo root: `C:\Users\DELL\Desktop\hangout-app`
 - `my-hangouts.tsx`: real My Hangouts screen consuming `GET /activities/me`. Sections by contract: Created by Me (with pending_count badges), Joined Hangouts, Requests to Review (incoming_requests; Accept/Decline call `/activities/{activity_id}/interests/{user_id}/{accept|reject}`), Pending Requests (outgoing), Past Hangouts. Pull-to-refresh, focus refresh, empty/error/sign-in states. White theme (`#F7F6F3` bg)
 - `create.tsx`: create activity via `POST /activities/` with Bearer token; on success navigates to My Hangouts
 - `activity/[id].tsx`: activity details (public fetch by default) + express interest with auth (fix: now includes Bearer)
-- `explore.tsx`, `profile.tsx`: existing UI (profile may use auth endpoints)
+- `profile.tsx`: **Account management** — shows name/email + avatar initial, edits name/bio (`PATCH /auth/me`), changes password (`POST /auth/change-password`), and **Sign Out**; when signed out it renders the shared `AuthForm`
+- `explore.tsx`: existing UI, still uses hardcoded `SAMPLE_PLANS` (not yet wired to the API)
+
+**Navigation tabs** (`mobile/src/components/app-tabs.tsx`): Home (`index`), Explore, Create, My Hangouts, Profile. Tab icons live in `mobile/assets/images/tabIcons/` (`home`, `explore`, `profile`).
 
 ## Contracts (key)
 - `GET /activities/me` returns shape: `created[]`, `joined[]`, `incoming_requests[]` (has `user_id`, `user_name`), `pending_requests[]`, `past[]` (has `role`)

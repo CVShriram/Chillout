@@ -58,6 +58,18 @@ export default function AppTabs() {
           renderingMode="template"
         />
       </NativeTabs.Trigger>
+
+      {/* PROFILE */}
+      <NativeTabs.Trigger name="profile">
+        <NativeTabs.Trigger.Label>
+          Profile
+        </NativeTabs.Trigger.Label>
+
+        <NativeTabs.Trigger.Icon
+          src={require("@/assets/images/tabIcons/profile.png")}
+          renderingMode="template"
+        />
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }

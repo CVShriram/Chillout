@@ -27,9 +27,30 @@
 - TypeScript (`mobile/tsconfig.json`): `npx tsc --noEmit` passes (0 errors)
 - Backend tests: `python backend/tests/test_my_hangouts.py` passes (20/20)
 
+## Phase 2: Authentication & Account Management
+### Backend
+- Added `POST /auth/change-password` (verifies current password, rejects reuse and short passwords with 400/422)
+- Added `backend/tests/test_auth.py` (17 E2E tests) — all pass
+
+### Mobile
+- Added `AuthContext` (`mobile/src/lib/auth-context.tsx`): global `token`/`user` state, `signIn`, `signUp`, `signOut`, `refreshUser`, `updateProfile`, `changePassword`, session restore on cold start
+- Token storage now uses `expo-secure-store` on native with `AsyncStorage` fallback on web (`mobile/src/lib/api.ts`)
+- Global 401 handling: any authenticated request returning 401 signs the user out app-wide
+- Extracted reusable `AuthForm` (`mobile/src/components/auth-form.tsx`) used by Home + Profile
+- New **Profile tab** (`mobile/src/app/profile.tsx`): view account, edit name/bio, change password, **Sign Out** (unblocks switching/creating accounts)
+- Generated `profile` tab icon (pure-stdlib PNG)
+- Home screen now consumes `AuthContext` instead of managing its own token state
+- `_layout.tsx` wrapped in `AuthProvider`
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+- Backend: `test_auth.py` 17/17, `test_my_hangouts.py` 20/20
+
 ## Next Steps
-- Build creator approval UI details (member management) and restyle remaining screens if needed
-- Explore/nearby screens: consider integrating with real APIs where appropriate
+- My Hangouts: member management (view/remove members, cancel hangout)
+- Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data
+- Real-device GPS instead of fixed coordinates
+- Optional: forgot-password / OTP email verification (schema columns already exist)
 - Verify on real device if desired (not possible in current environment)
 
 ## Known Notes
