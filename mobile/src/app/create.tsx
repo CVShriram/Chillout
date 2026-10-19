@@ -13,6 +13,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError, apiFetch, clearToken, getToken } from "@/lib/api";
+import DateTimeField, {
+  formatDateTime,
+} from "@/components/date-time-field";
 
 const ACTIVITY_TYPES = [
   { name: "Coffee", emoji: "☕" },
@@ -30,86 +33,11 @@ export default function CreateScreen() {
   const [description, setDescription] = useState("");
   const [activityType, setActivityType] = useState("");
   const [locationName, setLocationName] = useState("");
-  const [startTime, setStartTime] = useState("");
+  const [startDate, setStartDate] = useState<Date | null>(null);
   const [maxMembers, setMaxMembers] = useState("8");
 
   const router = useRouter();
   const [creating, setCreating] = useState(false);
-
-  function convertStartTimeToISO(value: string) {
-    const trimmed = value.trim();
-
-    // Accept a normal ISO datetime directly.
-    const directDate = new Date(trimmed);
-    if (!Number.isNaN(directDate.getTime()) && trimmed.includes("-")) {
-      return directDate.toISOString();
-    }
-
-    // Accept formats such as:
-    // "18 Sep, 6:00 PM"
-    // "18 Sep 6:00 PM"
-    const match = trimmed.match(
-      /^(\\d{1,2})\\s+([A-Za-z]{3,9})[ ,]+(\\d{1,2}):(\\d{2})\\s*(AM|PM)$/i
-    );
-
-    if (!match) {
-      return null;
-    }
-
-    const day = Number(match[1]);
-    const monthName = match[2].toLowerCase();
-    let hour = Number(match[3]);
-    const minute = Number(match[4]);
-    const meridiem = match[5].toUpperCase();
-
-    const months = [
-      "jan",
-      "feb",
-      "mar",
-      "apr",
-      "may",
-      "jun",
-      "jul",
-      "aug",
-      "sep",
-      "oct",
-      "nov",
-      "dec",
-    ];
-
-    const monthIndex = months.findIndex((month) =>
-      monthName.startsWith(month)
-    );
-
-    if (monthIndex === -1 || day < 1 || day > 31 || minute > 59) {
-      return null;
-    }
-
-    if (meridiem === "PM" && hour !== 12) {
-      hour += 12;
-    }
-
-    if (meridiem === "AM" && hour === 12) {
-      hour = 0;
-    }
-
-    const now = new Date();
-    const parsed = new Date(
-      now.getFullYear(),
-      monthIndex,
-      day,
-      hour,
-      minute,
-      0,
-      0
-    );
-
-    if (Number.isNaN(parsed.getTime())) {
-      return null;
-    }
-
-    return parsed.toISOString();
-  }
 
   async function handleCreate() {
     if (!title.trim()) {
@@ -136,23 +64,23 @@ export default function CreateScreen() {
       return;
     }
 
-    if (!startTime.trim()) {
+    if (!startDate) {
       Alert.alert(
         "Missing time",
-        "Add when the hangout starts."
+        "Pick a date and time for your hangout."
       );
       return;
     }
 
-    const startTimeISO = convertStartTimeToISO(startTime);
-
-    if (!startTimeISO) {
+    if (startDate.getTime() <= Date.now()) {
       Alert.alert(
-        "Invalid date & time",
-        "Use a format like: 18 Sep, 6:00 PM"
+        "Time must be in the future",
+        "Choose a date and time that hasn't passed yet."
       );
       return;
     }
+
+    const startTimeISO = startDate.toISOString();
 
     const token = await getToken();
 
@@ -384,24 +312,13 @@ export default function CreateScreen() {
               WHEN?
             </Text>
 
-            <View style={styles.inputWithIcon}>
-              <View style={styles.fieldIcon}>
-                <Text style={styles.fieldIconText}>
-                  ◷
-                </Text>
-              </View>
-
-              <TextInput
-                value={startTime}
-                onChangeText={setStartTime}
-                placeholder="e.g. 18 Sep, 6:00 PM"
-                placeholderTextColor="#80685A"
-                style={styles.iconInput}
-              />
-            </View>
+            <DateTimeField
+              value={startDate}
+              onChange={setStartDate}
+            />
 
             <Text style={styles.helperText}>
-              We'll add a proper date & time picker later.
+              Tap to pick a date and time from the calendar.
             </Text>
           </View>
 
@@ -518,7 +435,7 @@ export default function CreateScreen() {
                 style={styles.previewInfo}
                 numberOfLines={1}
               >
-                {startTime || "Date & time"}
+                {startDate ? formatDateTime(startDate) : "Date & time"}
               </Text>
             </View>
           </View>

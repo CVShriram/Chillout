@@ -61,12 +61,14 @@ Repo root: `C:\Users\DELL\Desktop\hangout-app`
 
 **Reusable auth UI:** `mobile/src/components/auth-form.tsx` — login/register card used by Home (overlay) and Profile (signed-out state)
 
+**Reusable date/time UI:** `mobile/src/components/date-time-field.tsx` — native calendar+clock picker (`@react-native-community/datetimepicker`); Android shows date then time dialogs, iOS shows an inline modal, web falls back to text. Exports `formatDateTime()`.
+
 **Navigation:** `mobile/src/app/_layout.tsx` sets up tabs via `app-tabs` (NativeTabs). Tab routes: `(home)/index` (Home), `explore`, `my-hangouts`, `profile`.
 
 **Screens:**
 - `index.tsx` (Home/Swipes): uses `/activities/nearby` (no auth by default), auth modal (login/register), expresses interest with Bearer token (shared client)
 - `my-hangouts.tsx`: real My Hangouts screen consuming `GET /activities/me`. Sections by contract: Created by Me (with pending_count badges), Joined Hangouts, Requests to Review (incoming_requests; Accept/Decline call `/activities/{activity_id}/interests/{user_id}/{accept|reject}`), Pending Requests (outgoing), Past Hangouts. Pull-to-refresh, focus refresh, empty/error/sign-in states. White theme (`#F7F6F3` bg)
-- `create.tsx`: create activity via `POST /activities/` with Bearer token; on success navigates to My Hangouts
+- `create.tsx`: create activity via `POST /activities/` with Bearer token; start time chosen with the shared `DateTimeField` picker; on success navigates to My Hangouts
 - `activity/[id].tsx`: activity details (public fetch by default) + express interest with auth (fix: now includes Bearer)
 - `profile.tsx`: **Account management** — shows name/email + avatar initial, edits name/bio (`PATCH /auth/me`), changes password (`POST /auth/change-password`), and **Sign Out**; when signed out it renders the shared `AuthForm`
 - `explore.tsx`: existing UI, still uses hardcoded `SAMPLE_PLANS` (not yet wired to the API)

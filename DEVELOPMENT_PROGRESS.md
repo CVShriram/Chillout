@@ -46,6 +46,15 @@
 - Mobile `tsc --noEmit`: 0 errors
 - Backend: `test_auth.py` 17/17, `test_my_hangouts.py` 20/20
 
+## Phase 3: Create-screen date & time picker
+- Added `@react-native-community/datetimepicker` (Expo Go–compatible, SDK 57)
+- New reusable `mobile/src/components/date-time-field.tsx`: native calendar/clock picker
+  - Android: native date dialog → native time dialog
+  - iOS: inline date & time picker in a modal
+  - Web: text fallback
+- Create screen now picks the start time from a calendar instead of typing it, and blocks past times
+- Removed the old brittle manual date parser
+
 ## Next Steps
 - My Hangouts: member management (view/remove members, cancel hangout)
 - Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data
