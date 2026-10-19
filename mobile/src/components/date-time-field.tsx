@@ -158,6 +158,9 @@ export default function DateTimeField({
                 mode="datetime"
                 display="spinner"
                 minimumDate={minimum}
+                themeVariant="light"
+                textColor="#171717"
+                accentColor="#E85D68"
                 onChange={(_event, selected) => {
                   if (selected) {
                     setDraft(selected);
