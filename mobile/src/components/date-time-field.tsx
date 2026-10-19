@@ -198,29 +198,29 @@ const styles = StyleSheet.create({
     height: 51,
     borderRadius: 13,
     borderWidth: 1,
-    borderColor: "#E8B84A",
-    backgroundColor: "#FFF3E2",
-    color: "#2B1810",
+    borderColor: "#E2DFD9",
+    backgroundColor: "#FFFFFF",
+    color: "#171717",
     paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
   },
 
   fieldIcon: {
-    color: "#B07A22",
+    color: "#E85D68",
     fontSize: 17,
     marginRight: 8,
   },
 
   fieldText: {
-    color: "#2B1810",
+    color: "#171717",
     fontSize: 13,
     fontWeight: "700",
     flex: 1,
   },
 
   fieldPlaceholder: {
-    color: "#8A6A48",
+    color: "#9A968F",
     fontSize: 13,
     fontWeight: "700",
   },
