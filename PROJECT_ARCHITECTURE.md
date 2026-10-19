@@ -1,0 +1,84 @@
+# Hangout App - Project Architecture
+
+## High-level Overview
+Hangout is a two-part app:
+- **Backend** (FastAPI, PostgreSQL 18 + PostGIS) exposes auth + activities + interests/membership endpoints
+- **Mobile** (Expo React Native SDK 57, Expo Router, TypeScript) is the user-facing app
+
+Repo root: `C:\Users\DELL\Desktop\hangout-app`
+
+## Backend (`backend/`)
+**Entrypoint:** `backend/app/main.py` creates FastAPI app, registers routers (`auth`, `interests`, `activities`), adds `CORSMiddleware` (allow all origins for dev). Routes at runtime (lazy flattening in this FastAPI version) still work as mounted.
+
+**Database:** `backend/app/database.py` loads `.env` from `backend/.env` via `load_dotenv(backend/.env)` and returns `psycopg2` connections to `DATABASE_URL`. Schema in `backend/schema.sql` (PostGIS extension + tables `users`, `interests`, `user_interests`, `activities`, `activity_members`, `activity_interests`).
+
+**Auth:** `backend/app/routes/auth.py` (prefix `/auth`)
+- Passwords: `pwdlib.PasswordHash.recommended()` (Argon2id/secure)
+- JWT: HS256 via `PyJWT`, `SECRET_KEY` from `JWT_SECRET_KEY` env (dev fallback), expires 60 min. `get_current_user()` uses `HTTPBearer` and returns `user_id` (int)
+- Endpoints: `POST /register`, `POST /login` (returns `access_token`), `GET /me`, `PATCH /me`
+
+**Activities:** `backend/app/routes/activities.py` (prefix not set; endpoints are `/activities/*`)
+- `POST /activities/` — create activity; creator auto-joins as member. Supports optional pre-finalized location (lat/lon + location_name) using PostGIS `ST_SetSRID(ST_MakePoint(long,lat),4326)::geography`
+- `GET /activities/` — list all activities (simple)
+- `GET /activities/nearby` — nearby via PostGIS `ST_DWithin` + distance ordering
+- `GET /activities/me` — **My Hangouts** contract (contract as implemented):
+  - `created`: upcoming activities hosted by me (`start_time >= (NOW() AT TIME ZONE 'UTC')`) with `member_count` and `pending_count` (pending interests)
+  - `joined`: upcoming activities I am a member of where `creator_id != me` with `member_count`
+  - `incoming_requests`: pending interests on activities I created (includes `user_id`, `user_name`, `activity_title`, `activity_type`, `start_time`, `created_at`)
+  - `pending_requests`: my own pending interests on activities created by others (`activity_id`, `activity_title`, `activity_type`, `start_time`, `status`)
+  - `past`: activities I hosted or joined with `start_time < (NOW() AT TIME ZONE 'UTC')` with `role` (`creator`/`member`)
+- `GET /activities/{id}` — activity details
+- `POST /activities/{id}/interest` — express interest (self-interest blocked, duplicates blocked). If interest was `accepted` but membership missing, resets to `pending`
+- `GET /activities/{id}/interests` — list interests on activity
+- `POST /activities/{id}/interests/{interested_user_id}/accept` — accept (only creator; uses `SELECT ... FOR UPDATE` on activity + interest; checks capacity before adding member; marks interest accepted, inserts member row)
+- `POST /activities/{id}/interests/{interested_user_id}/reject` — reject (only creator)
+- `POST /activities/{id}/join` — join directly if open/capacity/eligibility (locks activity row)
+- `DELETE /activities/{id}/leave` — leave; removes member row (does not delete activity; may affect accepted state if previously accepted)
+- `PATCH /activities/{id}/location` — finalize/update location
+- `GET /activities/{id}/recommended-users` — recommendation placeholder
+
+**Interests:** `backend/app/routes/interests.py` — interests/catalog endpoints (separate router).
+
+**Config:** `backend/.env` contains `DATABASE_URL` and `JWT_SECRET_KEY` (git-ignored). `uvicorn backend.app.main:app` must run from repo root (imports use `backend.app.*`).
+
+**Testing:** `backend/tests/test_my_hangouts.py` uses `fastapi.testclient.TestClient` against real DB; creates unique test users, runs full My Hangouts + interest flow (20 assertions), cleans up. Also `C:\Users\DELL\AppData\Local\Temp\opencode\verify_v2.py` is the prior verification script (still valid).
+
+## Mobile (`mobile/`)
+**Framework:** Expo SDK 57, RN 0.86.3, React 19.2.3, TypeScript, Expo Router (file-based), `expo-constants`, `@react-native-async-storage/async-storage`. `experiments.typedRoutes: true`, `reactCompiler: true`. Path alias `@/*` → `./src/*`.
+
+**API Client:** `mobile/src/lib/api.ts`
+- `resolveApiBaseUrl()` derives base URL (priority: `Constants.expoConfig?.hostUri` host+`:8000`, `EXPO_PUBLIC_API_URL`, Android emulator `http://10.0.2.2:8000`, fallback `http://localhost:8000`)
+- `TOKEN_STORAGE_KEY="hangout_access_token"`
+- `getToken/setToken/clearToken()` via AsyncStorage
+- `ApiError` class
+- `apiFetch<T>(path, options)` attaches Bearer if token present (or `options.auth=false`), sets JSON headers, throws `ApiError` with parsed `detail` on non-2xx
+
+**Navigation:** `mobile/src/app/_layout.tsx` sets up tabs via `app-tabs` (NativeTabs). Tab routes: `(home)/index` (Home), `explore`, `my-hangouts`, `profile`.
+
+**Screens:**
+- `index.tsx` (Home/Swipes): uses `/activities/nearby` (no auth by default), auth modal (login/register), expresses interest with Bearer token (shared client)
+- `my-hangouts.tsx`: real My Hangouts screen consuming `GET /activities/me`. Sections by contract: Created by Me (with pending_count badges), Joined Hangouts, Requests to Review (incoming_requests; Accept/Decline call `/activities/{activity_id}/interests/{user_id}/{accept|reject}`), Pending Requests (outgoing), Past Hangouts. Pull-to-refresh, focus refresh, empty/error/sign-in states. White theme (`#F7F6F3` bg)
+- `create.tsx`: create activity via `POST /activities/` with Bearer token; on success navigates to My Hangouts
+- `activity/[id].tsx`: activity details (public fetch by default) + express interest with auth (fix: now includes Bearer)
+- `explore.tsx`, `profile.tsx`: existing UI (profile may use auth endpoints)
+
+## Contracts (key)
+- `GET /activities/me` returns shape: `created[]`, `joined[]`, `incoming_requests[]` (has `user_id`, `user_name`), `pending_requests[]`, `past[]` (has `role`)
+- `POST /activities/{id}/interest` returns 200 on success, 400 on invalid (self/duplicate/accepted-without-membership edge handled)
+- `POST /activities/{id}/interests/{uid}/{action}`: accept/reject by creator
+
+## Data Model Notes
+- `activities.start_time` is `timestamp without time zone` (stores UTC). Mobile sends ISO via `toISOString()`. Backend comparisons use `(NOW() AT TIME ZONE 'UTC')`
+- `activity_interests` PK `(activity_id, user_id)`, `status` in {pending,accepted,rejected}
+- `activity_members` PK `(activity_id, user_id)` (membership)
+- PostGIS `geography(Point,4326)` for location
+
+## Quality Gates
+- Backend: `backend\venv\Scripts\python.exe backend\tests\test_my_hangouts.py` → 20/20
+- Mobile: `cd mobile && npx tsc --noEmit` → 0 errors
+- Secrets: never committed; `.env` git-ignored
+
+## Dev Workflow
+- Start backend from repo root: `uvicorn backend.app.main:app --reload` (port 8000)
+- Mobile: `cd mobile && npx expo start` (use Expo Go on device; API auto-detects hostUri)
+- Git: commits at milestones (baseline 2cbcbc4, Phase 1 2a96b0f)
