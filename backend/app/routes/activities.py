@@ -127,11 +127,13 @@ def create_activity(
                     title,
                     description,
                     activity_type,
+                    location_name,
                     start_time,
                     max_members,
                     location_finalized
                 )
                 VALUES (
+                    %s,
                     %s,
                     %s,
                     %s,
@@ -147,6 +149,7 @@ def create_activity(
                     activity.title,
                     activity.description,
                     activity.activity_type,
+                    activity.location_name,
                     activity.start_time,
                     activity.max_members
                 )
@@ -283,33 +286,41 @@ def get_nearby_activities(
                 a.max_members,
                 a.location_finalized,
                 COUNT(am.user_id) AS member_count,
-                ROUND(
-                    (
-                        ST_Distance(
-                            a.location,
-                            ST_SetSRID(
-                                ST_MakePoint(%s, %s),
-                                4326
-                            )::geography
-                        ) / 1000
-                    )::numeric,
-                    2
-                ) AS distance_km
+                CASE
+                    WHEN a.location IS NOT NULL THEN
+                        ROUND(
+                            (
+                                ST_Distance(
+                                    a.location,
+                                    ST_SetSRID(
+                                        ST_MakePoint(%s, %s),
+                                        4326
+                                    )::geography
+                                ) / 1000
+                            )::numeric,
+                            2
+                        )
+                    ELSE NULL
+                END AS distance_km
             FROM activities a
             LEFT JOIN activity_members am
                 ON a.id = am.activity_id
 
-            WHERE a.location_finalized = TRUE
-              AND a.location IS NOT NULL
-
-              AND ST_DWithin(
-                    a.location,
-                    ST_SetSRID(
-                        ST_MakePoint(%s, %s),
-                        4326
-                    )::geography,
-                    %s * 1000
-              )
+            WHERE (
+                    (
+                        a.location_finalized = TRUE
+                        AND a.location IS NOT NULL
+                        AND ST_DWithin(
+                            a.location,
+                            ST_SetSRID(
+                                ST_MakePoint(%s, %s),
+                                4326
+                            )::geography,
+                            %s * 1000
+                        )
+                    )
+                    OR a.location_finalized = FALSE
+                  )
 
               AND (
                     %s IS NULL
@@ -330,7 +341,7 @@ def get_nearby_activities(
                 a.location_finalized,
                 a.location
 
-            ORDER BY distance_km ASC
+            ORDER BY distance_km ASC NULLS LAST, a.start_time ASC
             """,
             (
                 longitude,
@@ -357,7 +368,7 @@ def get_nearby_activities(
                 "max_members": row[7],
                 "location_finalized": row[8],
                 "member_count": row[9],
-                "distance_km": float(row[10])
+                "distance_km": float(row[10]) if row[10] is not None else None
             }
             for row in activities
         ]

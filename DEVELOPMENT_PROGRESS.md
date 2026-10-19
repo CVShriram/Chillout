@@ -55,6 +55,22 @@
 - Create screen now picks the start time from a calendar instead of typing it, and blocks past times
 - Removed the old brittle manual date parser
 
+## Phase 3.1: Create-screen visibility & hangout discovery
+### Create screen theming
+- Converted the whole Create screen from the old dark brown/gold palette to the white theme
+- Fixed invisible date/time field text: locked app to light mode (`userInterfaceStyle: "light"`) and forced the native iOS picker to `themeVariant="light"` with dark text
+
+### Discovery bug (created hangout was invisible to everyone)
+- Root cause: `GET /activities/nearby` only returned activities with a finalized location (`location_finalized = TRUE AND location IS NOT NULL`), but the Create screen sends only a location *name* (no coordinates), so new hangouts never appeared — including on Home, which uses fixed coordinates
+- `GET /activities/nearby` now also returns hangouts without a finalized location (with `distance_km: null`), ordered `distance ASC NULLS LAST, start_time ASC`
+- Fixed a related bug: the typed location name was discarded on create when no coordinates were supplied (the non-finalized INSERT omitted `location_name`)
+- Home card shows the location name / "Location to be decided" when distance is unknown instead of crashing
+- Added `backend/tests/test_discovery.py` (7 E2E tests) — all pass
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+- Backend: `test_discovery.py` 7/7, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
+
 ## Next Steps
 - My Hangouts: member management (view/remove members, cancel hangout)
 - Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data

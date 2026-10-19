@@ -86,6 +86,11 @@ Repo root: `C:\Users\DELL\Desktop\hangout-app`
 - `activity_members` PK `(activity_id, user_id)` (membership)
 - PostGIS `geography(Point,4326)` for location
 
+## Discovery / Nearby Feed
+- `GET /activities/nearby?latitude&longitude&radius_km&activity_type` returns activities within the radius **plus** any activity without a finalized location (`distance_km: null`), ordered `distance ASC NULLS LAST, start_time ASC`
+- Rationale: the Create screen only captures a location *name* (no coordinates), so new hangouts have `location_finalized = FALSE`; including them keeps them discoverable on Home
+- Home (`index.tsx`) is the discovery feed; Explore (`explore.tsx`) still uses hardcoded `SAMPLE_PLANS`
+
 ## Quality Gates
 - Backend: `backend\venv\Scripts\python.exe backend\tests\test_my_hangouts.py` → 20/20
 - Mobile: `cd mobile && npx tsc --noEmit` → 0 errors

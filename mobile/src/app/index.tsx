@@ -36,7 +36,7 @@ type Activity = {
   max_members: number;
   location_finalized: boolean;
   member_count: number;
-  distance_km: number;
+  distance_km: number | null;
 };
 
 const ACTIVITY_TYPES = [
@@ -668,10 +668,9 @@ export default function HomeScreen() {
 
                 <View style={styles.distanceRow}>
                   <Text style={styles.distanceText}>
-                    {currentActivity.distance_km.toFixed(
-                      1
-                    )}{" "}
-                    km away
+                    {typeof currentActivity.distance_km === "number"
+                      ? `${currentActivity.distance_km.toFixed(1)} km away`
+                      : "Location to be decided"}
                   </Text>
                 </View>
 
