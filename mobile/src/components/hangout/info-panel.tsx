@@ -14,9 +14,14 @@ type InfoPanelProps = {
   activity: HangoutActivity;
   members: HangoutMember[] | null;
   isMember: boolean;
+  isCreator?: boolean;
   joining: boolean;
   requested: boolean;
   onJoin: () => void;
+  onRemoveMember?: (memberId: number) => void;
+  onCancelHangout?: () => void;
+  removingMemberId?: number | null;
+  cancelling?: boolean;
 };
 
 function emojiForActivity(type: string) {
@@ -65,9 +70,14 @@ export function InfoPanel({
   activity,
   members,
   isMember,
+  isCreator = false,
   joining,
   requested,
   onJoin,
+  onRemoveMember,
+  onCancelHangout,
+  removingMemberId = null,
+  cancelling = false,
 }: InfoPanelProps) {
   const full = activity.member_count >= activity.max_members;
   const when = formatDate(activity.start_time);
@@ -175,11 +185,48 @@ export function InfoPanel({
                     <View style={styles.hostBadge}>
                       <Text style={styles.hostBadgeText}>Host</Text>
                     </View>
+                  ) : isCreator && onRemoveMember ? (
+                    <TouchableOpacity
+                      style={styles.removeButton}
+                      onPress={() => onRemoveMember(member.id)}
+                      disabled={removingMemberId === member.id}
+                      activeOpacity={0.7}
+                    >
+                      {removingMemberId === member.id ? (
+                        <ActivityIndicator size="small" color="#B8434E" />
+                      ) : (
+                        <Text style={styles.removeButtonText}>Remove</Text>
+                      )}
+                    </TouchableOpacity>
                   ) : null}
                 </View>
               </View>
             ))}
           </View>
+        </>
+      ) : null}
+
+      {isCreator && onCancelHangout ? (
+        <>
+          <Text style={styles.sectionLabel}>HOST CONTROLS</Text>
+
+          <TouchableOpacity
+            style={styles.cancelButton}
+            onPress={onCancelHangout}
+            disabled={cancelling}
+            activeOpacity={0.8}
+          >
+            {cancelling ? (
+              <ActivityIndicator color="#B8434E" />
+            ) : (
+              <Text style={styles.cancelButtonText}>Cancel hangout</Text>
+            )}
+          </TouchableOpacity>
+
+          <Text style={styles.cancelHint}>
+            This deletes the hangout for everyone — including the chat, album
+            and checklist. This cannot be undone.
+          </Text>
         </>
       ) : null}
 
@@ -428,6 +475,49 @@ const styles = StyleSheet.create({
     color: "#B8434E",
     fontSize: 11,
     fontWeight: "800",
+  },
+
+  removeButton: {
+    minWidth: 66,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E9C7CB",
+    backgroundColor: "#FBE1E4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  removeButtonText: {
+    color: "#B8434E",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  cancelButton: {
+    height: 50,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E9C7CB",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  cancelButtonText: {
+    color: "#B8434E",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  cancelHint: {
+    color: "#9A968F",
+    fontSize: 11,
+    lineHeight: 17,
+    textAlign: "center",
+    marginTop: 10,
+    paddingHorizontal: 20,
   },
 
   joinButton: {

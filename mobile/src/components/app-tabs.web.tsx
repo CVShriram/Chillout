@@ -37,6 +37,15 @@ export default function AppTabs() {
           </TabTrigger>
 
           <TabTrigger
+            name="communities"
+            href="/communities"
+            asChild
+          >
+            <TabButton>Communities</TabButton>
+          </TabTrigger>
+
+
+          <TabTrigger
             name="create"
             href="/create"
             asChild

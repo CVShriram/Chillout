@@ -75,3 +75,48 @@ export type ChecklistItem = {
   created_by_name?: string;
   created_at: string;
 };
+
+export type Community = {
+  id: number;
+  name: string;
+  description: string | null;
+  city: string | null;
+  cover_url: string | null;
+  created_at: string;
+  member_count: number;
+  is_member: boolean;
+  is_admin: boolean;
+  creator_name?: string | null;
+};
+
+export type CommunityPost = {
+  id: number;
+  community_id: number;
+  author_id: number;
+  author_name: string;
+  kind: "update" | "event";
+  title: string | null;
+  body: string | null;
+  images: string[];
+  created_at: string;
+  activity_id: number | null;
+  start_time: string | null;
+  location_name: string | null;
+  external_url: string | null;
+  going_count: number;
+  is_registered: boolean;
+};
+
+export type CommunityMember = {
+  id: number;
+  name: string;
+  role: "admin" | "member";
+  is_creator: boolean;
+  joined_at: string;
+};
+
+export type CommunityMembersResponse = {
+  members: CommunityMember[];
+  member_count: number;
+  is_admin: boolean;
+};

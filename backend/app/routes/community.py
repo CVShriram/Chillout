@@ -221,6 +221,59 @@ def get_members(
         connection.close()
 
 
+@router.delete("/{activity_id}/members/{member_id}")
+def remove_member(
+    activity_id: int,
+    member_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        creator_id = require_member(cursor, activity_id, user_id)
+
+        if creator_id != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the host can remove members"
+            )
+
+        if member_id == creator_id:
+            raise HTTPException(
+                status_code=400,
+                detail="The host cannot be removed"
+            )
+
+        cursor.execute(
+            """
+            DELETE FROM activity_members
+            WHERE activity_id = %s
+              AND user_id = %s
+            """,
+            (activity_id, member_id)
+        )
+
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="That person is not a member of this hangout"
+            )
+
+        connection.commit()
+
+        return {
+            "message": "Member removed",
+            "activity_id": activity_id,
+            "user_id": member_id,
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
 # =========================
 # MESSAGES (GROUP CHAT)
 # =========================

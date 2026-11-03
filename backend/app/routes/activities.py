@@ -5,6 +5,7 @@ from datetime import datetime
 
 from backend.app.database import get_db_connection
 from backend.app.routes.auth import get_current_user
+from backend.app.storage import MEDIA_ROOT
 
 
 router = APIRouter(
@@ -209,7 +210,7 @@ def create_activity(
 # =========================
 
 @router.get("/")
-def get_activities():
+def get_activities(activity_type: Optional[str] = None):
     connection = get_db_connection()
 
     try:
@@ -231,6 +232,14 @@ def get_activities():
             FROM activities a
             LEFT JOIN activity_members am
                 ON a.id = am.activity_id
+
+            WHERE (
+                    %s IS NULL
+                    OR LOWER(a.activity_type) = ANY(
+                        string_to_array(LOWER(%s), ',')
+                    )
+            )
+
             GROUP BY
                 a.id,
                 a.creator_id,
@@ -242,7 +251,11 @@ def get_activities():
                 a.max_members,
                 a.location_finalized
             ORDER BY a.start_time ASC
-            """
+            """,
+            (
+                activity_type,
+                activity_type
+            )
         )
 
         activities = cursor.fetchall()
@@ -1466,6 +1479,83 @@ def leave_activity(
 
         return {
             "message": "Left activity successfully",
+            "activity_id": activity_id
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# CANCEL ACTIVITY (HOST ONLY)
+# =========================
+
+@router.delete("/{activity_id}")
+def cancel_activity(
+    activity_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            SELECT creator_id
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        if activity[0] != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the host can cancel this hangout"
+            )
+
+        cursor.execute(
+            """
+            SELECT url
+            FROM activity_media
+            WHERE activity_id = %s
+            """,
+            (activity_id,)
+        )
+
+        stored_urls = [row[0] for row in cursor.fetchall()]
+
+        # Deleting the activity cascades to members, chat, polls, album rows
+        # and checklist items (all FKs are ON DELETE CASCADE).
+        cursor.execute(
+            "DELETE FROM activities WHERE id = %s",
+            (activity_id,)
+        )
+
+        connection.commit()
+
+        # Best-effort removal of the album files on disk.
+        for stored in stored_urls:
+            if stored and stored.startswith("/media/"):
+                target = MEDIA_ROOT / stored[len("/media/"):]
+
+                try:
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+        return {
+            "message": "Hangout cancelled",
             "activity_id": activity_id
         }
 

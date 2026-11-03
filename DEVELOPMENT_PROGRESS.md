@@ -155,11 +155,74 @@
 - Backend tests all pass: `test_community.py` 39/39, `test_discovery.py` 7/7, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
 - TypeScript (`mobile/tsconfig.json`): `tsc --noEmit` passes (0 errors)
 
+## Phase 8: Explore tab wired to real data
+### Backend
+- `GET /activities/` now accepts an optional `activity_type` query param (comma-separated, case-insensitive) matching the filter already supported by `/activities/nearby`; `GET /activities/` returns all hangouts when omitted
+- Extended `backend/tests/test_discovery.py` with full-list filter cases — 10/10 pass
+
+### Mobile
+- Replaced the hardcoded `SAMPLE_PLANS` in `mobile/src/app/(tabs)/explore.tsx` with live data:
+  - Uses the viewer's location from `LocationProvider` and queries `/activities/nearby?…&radius_km=50`; falls back to `GET /activities/` (all hangouts) when no location is set
+  - Category chips map to real `activity_type` values (server-side filter); free-text search filters by title/type/place
+  - Cards show type, join count, place, time/stage and distance (when known); tapping a card opens `/activity/[id]`
+  - Added loading, error (with retry), empty, and pull-to-refresh states
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+- Backend: `test_discovery.py` 10/10, `test_community.py` 39/39, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
+
+## Phase 9: Host controls (remove member / cancel hangout)
+### Backend
+- `DELETE /activities/{id}/members/{member_id}` (`community.py`) — host-only; rejects removing the host (400) and non-members (404); non-hosts get 403
+- `DELETE /activities/{id}` (`activities.py`) — host-only "cancel hangout"; deleting the activity cascades to members, chat, polls, album rows and checklist items (all FKs are `ON DELETE CASCADE`), and album files are removed from disk best-effort
+- New `backend/tests/test_member_management.py` (14 E2E tests) — all pass
+
+### Mobile
+- `InfoPanel` (`mobile/src/components/hangout/info-panel.tsx`): the host now sees a **Remove** button on each non-host member row (with a spinner while in flight) and a **Host controls → Cancel hangout** action with a destructive confirm
+- `activity/[id].tsx`: `removeMember` calls the new endpoint and updates the member list / count locally; `cancelHangout` confirms, deletes, then returns to My Hangouts
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+- Backend: `test_member_management.py` 14/14, `test_community.py` 39/39, `test_discovery.py` 10/10, `test_my_hangouts.py` 20/20, `test_auth.py` 17/17
+
+## Phase 10: Communities (groups with announcement feeds + events)
+### Product decisions
+- Communities are **public to read, join to interact**
+- Event registration supports **both** in-app RSVP **and** an optional external link
+- An event post is **linked to a real Hangout**: registering joins that hangout, so it also appears in Explore and gains chat/album features
+- Posts can carry **multiple images**
+
+### Backend
+- New migration `002_communities.sql`: `communities`, `community_members` (role `admin`/`member`), `community_posts` (kind `update`/`event`, optional linked `activity_id`, `start_time`, `location_name`, `external_url`), `community_post_images`, plus indexes
+- New public/optional auth dependency `get_optional_user` in `auth.py` — returns `None` instead of 401 when no token, so public reads can still personalise `is_member`/`is_admin`
+- New router `communities.py` mounted in `main.py`:
+  - `GET /communities` (`?q=`, `?mine=true`), `POST /communities`, `GET /communities/{id}` (public)
+  - `POST /{id}/join`, `DELETE /{id}/leave` (owner cannot leave), `GET /{id}/members`
+  - `POST/DELETE /{id}/admins/{member_id}` (promote/demote; owner cannot be demoted)
+  - `GET /{id}/feed` (public), `POST /{community_id}/posts` (multipart, admins only, ≤6 images, 25 MB each), `DELETE /{community_id}/posts/{post_id}` (admin or author)
+  - `POST/DELETE /{id}/posts/{post_id}/register` — event RSVP (members only, capacity-checked, idempotent)
+- Creating an `event` post also creates an `activities` row (creator auto-joined) and links it; deleting the event post deletes the linked hangout
+- New `backend/tests/test_communities.py` — 46 E2E tests, all pass
+
+- New `backend/tests/test_communities.py` — 46 E2E tests, all pass
+
+### Mobile
+- New Communities tab (`(tabs)/communities.tsx`) — public feed of communities with search, member/admin badges and a create button; also wired into `app-tabs.tsx` (native) and `app-tabs.web.tsx`
+- `community/new.tsx` — create a community (name, city, description)
+- `community/[id].tsx` — community detail with join/leave, an admin-only composer (update or event, multiple images via `expo-image-picker`) and a feed of updates + events; events show time/place, an optional external RSVP link, an in-app Register/Going toggle, and an "Open hangout" link into the linked activity
+- `api.ts`: new `createCommunityPost()` (multipart via the existing XMLHttpRequest path) so events can carry images
+- `hangout-types.ts`: `Community`, `CommunityPost`, `CommunityMember(sResponse)` types
+- Root stack registers `community/[id]` and `community/new`
+- New Communities tab added to both native and web tab bars
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+- Backend: `test_communities.py` 46/46
+
+
 ## Next Steps
 - Photo/video playback in-app (currently videos open via the OS)
 - Push notifications for chat/poll activity
-- My Hangouts: member management (view/remove members, cancel hangout)
-- Explore screen: replace hardcoded `SAMPLE_PLANS` with real API data
 - Optional: forgot-password / OTP email verification (schema columns already exist)
 - Verify the map/GPS flow on a real device (not possible in current environment)
 

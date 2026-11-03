@@ -123,6 +123,45 @@ def get_current_user(
 
 
 # =========================
+# OPTIONAL JWT (PUBLIC READS)
+# =========================
+
+optional_security = HTTPBearer(auto_error=False)
+
+
+def get_optional_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(
+        optional_security
+    )
+):
+    """Like get_current_user, but returns None instead of 401 when no token.
+
+    Used by public read endpoints that still personalise the response
+    (e.g. the is_member / is_admin flags) when a valid token is present.
+    """
+
+    if credentials is None:
+        return None
+
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=[ALGORITHM]
+        )
+
+        user_id = payload.get("sub")
+
+        if user_id is None:
+            return None
+
+        return int(user_id)
+
+    except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
+        return None
+
+
+# =========================
 # REGISTER
 # =========================
 

@@ -238,11 +238,47 @@ export type UploadFilePart = {
 };
 
 /**
+ * Send a multipart body using React Native's XMLHttpRequest.
+ *
+ * Expo's global `fetch` is a WinterCG implementation (since SDK 52) that
+ * cannot serialise React Native's `{ uri, name, type }` FormData file parts —
+ * it throws "Unsupported FormDataPart implementation", which surfaces to users
+ * as "Could not reach the server to upload." RN's XMLHttpRequest supports
+ * those file parts natively, so album uploads go through it instead.
+ */
+function sendFormData(
+  url: string,
+  form: FormData,
+  bearer: string
+): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+
+    request.open("POST", url);
+    request.setRequestHeader("Accept", "application/json");
+    request.setRequestHeader("Authorization", `Bearer ${bearer}`);
+
+    request.onload = () => {
+      resolve({
+        status: request.status,
+        text: request.responseText ?? "",
+      });
+    };
+
+    request.onerror = () => {
+      reject(new ApiError(0, "Could not reach the server to upload."));
+    };
+
+    request.send(form);
+  });
+}
+
+/**
  * Upload a single photo/video to a hangout's shared album.
  *
  * Uses multipart/form-data, so it cannot go through `apiFetch` (which always
  * sends JSON). The Authorization header is still attached; the boundary and
- * content type are set automatically by fetch.
+ * content type are set automatically by XMLHttpRequest.
  */
 export async function uploadActivityMedia(
   activityId: number | string,
@@ -271,25 +307,12 @@ export async function uploadActivityMedia(
     form.append("caption", caption.trim());
   }
 
-  let response: Response;
+  const { status, text } = await sendFormData(
+    `${API_BASE_URL}/activities/${activityId}/media`,
+    form,
+    bearer
+  );
 
-  try {
-    response = await fetch(
-      `${API_BASE_URL}/activities/${activityId}/media`,
-      {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${bearer}`,
-        },
-        body: form,
-      }
-    );
-  } catch {
-    throw new ApiError(0, "Could not reach the server to upload.");
-  }
-
-  const text = await response.text();
   let data: unknown = null;
 
   if (text.length > 0) {
@@ -300,12 +323,12 @@ export async function uploadActivityMedia(
     }
   }
 
-  if (response.status === 401 && unauthorizedHandler) {
+  if (status === 401 && unauthorizedHandler) {
     unauthorizedHandler();
   }
 
-  if (!response.ok) {
-    let detail = `Upload failed (${response.status}).`;
+  if (status < 200 || status >= 300) {
+    let detail = `Upload failed (${status}).`;
 
     if (data && typeof data === "object" && "detail" in data) {
       const raw = (data as { detail: unknown }).detail;
@@ -315,8 +338,112 @@ export async function uploadActivityMedia(
       }
     }
 
-    throw new ApiError(response.status, detail);
+    throw new ApiError(status, detail);
   }
 
   return data;
+}
+
+export type CommunityPostInput = {
+  kind: "update" | "event";
+  title?: string;
+  body?: string;
+  startTime?: string;
+  locationName?: string;
+  externalUrl?: string;
+  images?: UploadFilePart[];
+};
+
+/**
+ * Publish an update or event to a community feed.
+ *
+ * The backend endpoint is multipart because events may carry images, so this
+ * reuses the XMLHttpRequest path (see `sendFormData`) rather than `apiFetch`.
+ */
+export async function createCommunityPost(
+  communityId: number | string,
+  input: CommunityPostInput,
+  token?: string | null
+): Promise<{ post: unknown }> {
+  const bearer = token ?? (await getToken());
+
+  if (!bearer) {
+    throw new ApiError(401, "You need to sign in first.");
+  }
+
+  const form = new FormData();
+
+  form.append("kind", input.kind);
+
+  if (input.title && input.title.trim()) {
+    form.append("title", input.title.trim());
+  }
+
+  if (input.body && input.body.trim()) {
+    form.append("body", input.body.trim());
+  }
+
+  if (input.startTime) {
+    form.append("start_time", input.startTime);
+  }
+
+  if (input.locationName && input.locationName.trim()) {
+    form.append("location_name", input.locationName.trim());
+  }
+
+  if (input.externalUrl && input.externalUrl.trim()) {
+    form.append("external_url", input.externalUrl.trim());
+  }
+
+  for (const file of input.images ?? []) {
+    form.append("files", {
+      uri: file.uri,
+      name: file.name,
+      type: file.type,
+    } as unknown as Blob);
+  }
+
+  const { status, text } = await sendFormData(
+    `${API_BASE_URL}/communities/${communityId}/posts`,
+    form,
+    bearer
+  );
+
+  let data: unknown = null;
+
+  if (text.length > 0) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+
+  if (status === 401 && unauthorizedHandler) {
+    unauthorizedHandler();
+  }
+
+  if (status < 200 || status >= 300) {
+    let detail = `Could not publish (${status}).`;
+
+    if (data && typeof data === "object" && "detail" in data) {
+      const raw = (data as { detail: unknown }).detail;
+
+      if (typeof raw === "string") {
+        detail = raw;
+      } else if (Array.isArray(raw)) {
+        detail = raw
+          .map((item) =>
+            item && typeof item === "object" && "msg" in item
+              ? String((item as { msg: unknown }).msg)
+              : String(item)
+          )
+          .join(", ");
+      }
+    }
+
+    throw new ApiError(status, detail);
+  }
+
+  return data as { post: unknown };
 }

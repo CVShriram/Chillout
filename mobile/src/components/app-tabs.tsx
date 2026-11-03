@@ -35,6 +35,18 @@ export default function AppTabs() {
         />
       </NativeTabs.Trigger>
 
+      {/* COMMUNITIES */}
+      <NativeTabs.Trigger name="communities">
+        <NativeTabs.Trigger.Label>
+          Communities
+        </NativeTabs.Trigger.Label>
+
+        <NativeTabs.Trigger.Icon
+          src={require("@/assets/images/tabIcons/explore.png")}
+          renderingMode="template"
+        />
+      </NativeTabs.Trigger>
+
       {/* CREATE */}
       <NativeTabs.Trigger name="create">
         <NativeTabs.Trigger.Label>

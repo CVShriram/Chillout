@@ -49,6 +49,8 @@ export default function ActivityDetailsScreen() {
   const [error, setError] = useState("");
   const [joining, setJoining] = useState(false);
   const [requested, setRequested] = useState(false);
+  const [removingId, setRemovingId] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const loadMembers = useCallback(async () => {
     if (!token || !activityId) {
@@ -151,6 +153,67 @@ export default function ActivityDetailsScreen() {
     }
   }
 
+  async function removeMember(memberId: number) {
+    if (!activity || removingId !== null) {
+      return;
+    }
+
+    setRemovingId(memberId);
+
+    try {
+      await apiFetch(`/activities/${activity.id}/members/${memberId}`, {
+        method: "DELETE",
+      });
+
+      setMembers((current) =>
+        current ? current.filter((member) => member.id !== memberId) : current
+      );
+      setActivity((current) =>
+        current
+          ? { ...current, member_count: Math.max(0, current.member_count - 1) }
+          : current
+      );
+    } catch (err) {
+      Alert.alert(
+        "Couldn't remove member",
+        err instanceof Error ? err.message : "Something went wrong."
+      );
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
+  async function cancelHangout() {
+    if (!activity || cancelling) {
+      return;
+    }
+
+    setCancelling(true);
+
+    try {
+      await apiFetch(`/activities/${activity.id}`, { method: "DELETE" });
+      router.replace("/my-hangouts");
+    } catch (err) {
+      setCancelling(false);
+
+      Alert.alert(
+        "Couldn't cancel hangout",
+        err instanceof Error ? err.message : "Something went wrong."
+      );
+    }
+  }
+
+  function confirmCancelHangout() {
+    Alert.alert(
+      "Cancel this hangout?",
+      "This permanently deletes the hangout for everyone, including the chat, album and checklist. This cannot be undone.",
+      [
+        { text: "Keep it", style: "cancel" },
+        { text: "Cancel hangout", style: "destructive", onPress: cancelHangout },
+      ]
+    );
+  }
+
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
@@ -245,9 +308,14 @@ export default function ActivityDetailsScreen() {
             activity={activity}
             members={members}
             isMember
+            isCreator={isCreator}
             joining={false}
             requested={false}
             onJoin={() => {}}
+            onRemoveMember={removeMember}
+            onCancelHangout={confirmCancelHangout}
+            removingMemberId={removingId}
+            cancelling={cancelling}
           />
         )}
       </View>

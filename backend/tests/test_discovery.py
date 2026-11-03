@@ -100,6 +100,15 @@ def nearby(activity_type=None):
     return response.json()
 
 
+def all_activities(activity_type=None):
+    path = "/activities/"
+    if activity_type:
+        path += f"?activity_type={activity_type}"
+    response = client.get(path)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def cleanup():
     connection = get_db_connection()
 
@@ -162,6 +171,24 @@ def main():
         check(
             "type filter excludes the hangout for other types",
             all(a["id"] != activity_id for a in excluded_feed),
+        )
+
+        listed = all_activities()
+        check(
+            "created hangout appears in the full list",
+            any(a["id"] == activity_id for a in listed),
+        )
+
+        listed_typed = all_activities(activity_type="Coffee")
+        check(
+            "full list type filter includes the hangout",
+            any(a["id"] == activity_id for a in listed_typed),
+        )
+
+        listed_excluded = all_activities(activity_type="Gaming")
+        check(
+            "full list type filter excludes other types",
+            all(a["id"] != activity_id for a in listed_excluded),
         )
     finally:
         cleanup()
