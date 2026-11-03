@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -110,7 +111,7 @@ export function ChatPanel({ activityId }: ChatPanelProps) {
   const [creatingPoll, setCreatingPoll] = useState(false);
   const [votingId, setVotingId] = useState<number | null>(null);
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const lastIdRef = useRef(0);
   const busyRef = useRef(false);
 

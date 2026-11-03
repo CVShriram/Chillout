@@ -61,8 +61,13 @@ export default function AppTabs() {
 export function TabButton({
   children,
   isFocused,
+  ref: _ignoredRef,
   ...props
 }: TabTriggerSlotProps) {
+  // The slot may pass a ref for the trigger itself; the inner Pressable
+  // does not accept it under React Native's strict ref types.
+  void _ignoredRef;
+
   return (
     <Pressable
       {...props}
@@ -97,9 +102,7 @@ export function CustomTabList(
   const scheme = useColorScheme();
 
   const colors =
-    Colors[
-      scheme === "unspecified" ? "light" : scheme
-    ];
+    Colors[scheme === "dark" ? "dark" : "light"];
 
   return (
     <View

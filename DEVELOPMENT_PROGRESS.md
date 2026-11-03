@@ -235,6 +235,22 @@
 - Mobile `tsc --noEmit`: 0 errors
 - Backend: `test_planning.py` 15/15, plus the full suite (161 total)
 
+## Phase 12: Expo SDK 58 upgrade (iOS Expo Go compatibility)
+Expo Go on the App Store only supports the latest SDK (58), so the mobile app was upgraded from SDK 57.
+### Changes
+- `expo` 57.0.20 → 58.0.22, React Native 0.86.3 → 0.88.1, React/React DOM 19.2.3 → 19.3.0
+- All `expo-*` packages bumped to their SDK 58 ranges; `react-native-gesture-handler` 3.3, `react-native-reanimated` 4.7.1, `react-native-screens` 4.30.1, `react-native-maps` 1.29.11, `react-native-worklets` 0.13.0, `@react-native-community/datetimepicker` 9.2.1
+- Regenerated `package-lock.json` with a clean install (`npx expo install --check` reports everything up to date)
+- Adopted React Native 0.88's strict TypeScript API:
+  - `chat-panel.tsx` scroll ref is now `ScrollViewInstance`
+  - `TabButton` no longer forwards the slot `ref` to `Pressable` (strict ref typing)
+  - `useColorScheme()` no longer returns `"unspecified"`, so `useTheme`/`app-tabs.web.tsx` now fall back with `scheme === "dark" ? "dark" : "light"`
+### Quality
+- `npx expo-doctor`: 20/20 checks pass
+- Mobile `tsc --noEmit`: 0 errors
+- `npx expo export --platform ios` and `--platform web` both bundle successfully
+- Web output stays static (`app.json` sets `web.output: "static"`), so no server-rendering changes were needed
+
 ## Next Steps
 - Community admin/member management UI (`GET /communities/{id}/members`, promote/demote endpoints exist)
 - Owner edit/delete for communities (no backend endpoints yet)

@@ -3,7 +3,7 @@
 ## High-level Overview
 Hangout is a two-part app:
 - **Backend** (FastAPI, PostgreSQL 18 + PostGIS) exposes auth, activities + membership, in-hangout community features (chat, polls, shared album, checklist) and communities (groups with announcement feeds + events)
-- **Mobile** (Expo React Native SDK 57, Expo Router, TypeScript) is the user-facing app
+- **Mobile** (Expo React Native SDK 58, Expo Router, TypeScript) is the user-facing app
 
 Repo root: `C:\Users\DELL\Desktop\hangout-app`
 
@@ -62,7 +62,7 @@ Repo root: `C:\Users\DELL\Desktop\hangout-app`
 - `test_auth.py` (17), `test_my_hangouts.py` (20), `test_planning.py` (15), `test_discovery.py` (10), `test_community.py` (39), `test_member_management.py` (14), `test_communities.py` (46) — 161 total, all pass
 
 ## Mobile (`mobile/`)
-**Framework:** Expo SDK 57, RN 0.86, React 19.2.3, TypeScript, Expo Router (file-based, `experiments.typedRoutes: true`), `expo-constants`, `expo-secure-store`, `@react-native-async-storage/async-storage`. Path alias `@/*` → `./src/*`.
+**Framework:** Expo SDK 58, RN 0.88, React 19.3.0, TypeScript, Expo Router (file-based, `experiments.typedRoutes: true`), `expo-constants`, `expo-secure-store`, `@react-native-async-storage/async-storage`. Path alias `@/*` → `./src/*`.
 
 **API client:** `mobile/src/lib/api.ts`
 - `resolveApiBaseUrl()` derives the base URL (priority: `Constants.expoConfig?.hostUri` host + `:8000`, `EXPO_PUBLIC_API_URL`, Android emulator `http://10.0.2.2:8000`, `http://localhost:8000`)
