@@ -1,7 +1,7 @@
 # Hangout App - Development Progress
 
-**Commit:** 3d856ad  
-**Date:** 2026-10-19
+**Commit:** 2b08c8c  
+**Date:** 2026-11-03
 
 ## Phase 0: Audit
 - Explored repo layout (mobile/ Expo SDK 57, backend/ FastAPI + PostgreSQL + PostGIS)
@@ -204,8 +204,6 @@
 - Creating an `event` post also creates an `activities` row (creator auto-joined) and links it; deleting the event post deletes the linked hangout
 - New `backend/tests/test_communities.py` — 46 E2E tests, all pass
 
-- New `backend/tests/test_communities.py` — 46 E2E tests, all pass
-
 ### Mobile
 - New Communities tab (`(tabs)/communities.tsx`) — public feed of communities with search, member/admin badges and a create button; also wired into `app-tabs.tsx` (native) and `app-tabs.web.tsx`
 - `community/new.tsx` — create a community (name, city, description)
@@ -220,13 +218,33 @@
 - Backend: `test_communities.py` 46/46
 
 
+## Phase 11: Finalize planless hangouts + leave hangout
+### Backend
+- Added `PATCH /activities/{id}/schedule` (host-only) to set or change `start_time`:
+  - Rejects past times with 400, non-hosts with 403, unknown hangouts with 404
+  - Stores UTC and returns `is_planning: false`, so a planning-stage hangout becomes a normal scheduled hangout (and starts appearing/ordering correctly in feeds)
+- New `backend/tests/test_planning.py` (15 E2E tests) — all pass
+
+### Mobile
+- New `mobile/src/lib/date.ts` with `parseServerDate()`: the API serialises UTC `timestamp without time zone` values without a `Z`, which previously made every displayed time shift by the device's UTC offset. All screens/panels now parse API datetimes through this helper
+- `InfoPanel` host controls now include **Set a date & time** (planning) / **Change date & time** (scheduled), rendering the shared `DateTimeField` inline with Save/Cancel
+- `activity/[id].tsx` calls the new schedule endpoint, updates the hangout in place, and shows a confirmation
+- Non-host members now get a **Leave hangout** action (`DELETE /activities/{id}/leave`) with a destructive confirm
+
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+- Backend: `test_planning.py` 15/15, plus the full suite (161 total)
+
 ## Next Steps
+- Community admin/member management UI (`GET /communities/{id}/members`, promote/demote endpoints exist)
+- Owner edit/delete for communities (no backend endpoints yet)
 - Photo/video playback in-app (currently videos open via the OS)
-- Push notifications for chat/poll activity
+- Push notifications for chat/poll activity (currently 4s polling)
 - Optional: forgot-password / OTP email verification (schema columns already exist)
-- Verify the map/GPS flow on a real device (not possible in current environment)
+- Verify the map/GPS, image upload and timezone display on a real device (not possible in current environment)
 
 ## Known Notes
 - Backend must run from repo root: `uvicorn backend.app.main:app`
 - Endpoint is `GET /activities/me` (not `/activities/my`)
+- Times are stored as UTC in `timestamp without time zone`; the API returns them without `Z`, so mobile must use `parseServerDate()`
 - Tests create temporary users and clean up afterwards

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, timezone
 
 from backend.app.database import get_db_connection
 from backend.app.routes.auth import get_current_user
@@ -43,6 +43,10 @@ class ActivityLocationUpdate(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     location_name: str = Field(min_length=1, max_length=255)
+
+
+class ActivityScheduleUpdate(BaseModel):
+    start_time: datetime
 
 
 # =========================
@@ -1292,6 +1296,89 @@ def update_activity_location(
                 "id": updated_activity[0],
                 "location_name": updated_activity[1],
                 "location_finalized": updated_activity[2]
+            }
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# SET / UPDATE START TIME
+# =========================
+
+@router.patch("/{activity_id}/schedule")
+def update_activity_schedule(
+    activity_id: int,
+    schedule: ActivityScheduleUpdate,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Only the creator can set or change the time
+        cursor.execute(
+            """
+            SELECT creator_id
+            FROM activities
+            WHERE id = %s
+            """,
+            (activity_id,)
+        )
+
+        activity = cursor.fetchone()
+
+        if not activity:
+            raise HTTPException(
+                status_code=404,
+                detail="Activity not found"
+            )
+
+        if activity[0] != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the activity creator can update the schedule"
+            )
+
+        when = schedule.start_time
+
+        # Naive datetimes are treated as UTC (the column stores UTC).
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+
+        if when <= datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=400,
+                detail="The start time must be in the future"
+            )
+
+        stored_start_time = when.astimezone(timezone.utc).replace(
+            tzinfo=None
+        )
+
+        cursor.execute(
+            """
+            UPDATE activities
+            SET start_time = %s
+            WHERE id = %s
+            RETURNING id, start_time
+            """,
+            (stored_start_time, activity_id)
+        )
+
+        updated_activity = cursor.fetchone()
+
+        connection.commit()
+
+        return {
+            "message": "Hangout schedule updated",
+            "activity": {
+                "id": updated_activity[0],
+                "start_time": updated_activity[1],
+                "is_planning": updated_activity[1] is None
             }
         }
 

@@ -26,6 +26,7 @@ import {
 } from "@/lib/api";
 import DateTimeField from "@/components/date-time-field";
 import { useAuth } from "@/lib/auth-context";
+import { parseServerDate } from "@/lib/date";
 import type { Community, CommunityPost } from "@/lib/hangout-types";
 
 const MAX_IMAGES = 6;
@@ -41,7 +42,7 @@ function formatWhen(dateString: string | null) {
     return "Time to be decided";
   }
 
-  const date = new Date(dateString);
+  const date = parseServerDate(dateString);
 
   if (Number.isNaN(date.getTime())) {
     return dateString;

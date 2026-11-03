@@ -18,6 +18,7 @@ import {
 
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { parseServerDate } from "@/lib/date";
 import type { ChatMessage, Poll } from "@/lib/hangout-types";
 
 const POLL_INTERVAL_MS = 4000;
@@ -27,7 +28,7 @@ type ChatPanelProps = {
 };
 
 function formatTime(value: string) {
-  const date = new Date(value);
+  const date = parseServerDate(value);
 
   if (Number.isNaN(date.getTime())) {
     return "";

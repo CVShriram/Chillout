@@ -12,6 +12,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { parseServerDate } from "@/lib/date";
 import type {
   HangoutActivity,
   HangoutMember,
@@ -51,6 +52,10 @@ export default function ActivityDetailsScreen() {
   const [requested, setRequested] = useState(false);
   const [removingId, setRemovingId] = useState<number | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [scheduleEditing, setScheduleEditing] = useState(false);
+  const [scheduleDraft, setScheduleDraft] = useState<Date | null>(null);
+  const [savingSchedule, setSavingSchedule] = useState(false);
 
   const loadMembers = useCallback(async () => {
     if (!token || !activityId) {
@@ -214,6 +219,100 @@ export default function ActivityDetailsScreen() {
     );
   }
 
+  function openScheduleEditor() {
+    if (!activity) {
+      return;
+    }
+
+    setScheduleDraft(
+      activity.start_time ? parseServerDate(activity.start_time) : null
+    );
+    setScheduleEditing(true);
+  }
+
+  async function saveSchedule() {
+    if (!activity || !scheduleDraft || savingSchedule) {
+      return;
+    }
+
+    setSavingSchedule(true);
+
+    try {
+      const result = await apiFetch<{
+        activity: {
+          id: number;
+          start_time: string;
+          is_planning: boolean;
+        };
+      }>(`/activities/${activity.id}/schedule`, {
+        method: "PATCH",
+        body: { start_time: scheduleDraft.toISOString() },
+      });
+
+      setActivity((current) =>
+        current
+          ? {
+              ...current,
+              start_time: result.activity.start_time,
+              is_planning: result.activity.is_planning,
+            }
+          : current
+      );
+      setScheduleEditing(false);
+      setScheduleDraft(null);
+
+      Alert.alert(
+        "Time saved",
+        "Everyone in the hangout will see the new time."
+      );
+    } catch (err) {
+      Alert.alert(
+        "Couldn't save the time",
+        err instanceof Error ? err.message : "Something went wrong."
+      );
+    } finally {
+      setSavingSchedule(false);
+    }
+  }
+
+  function cancelScheduleEditor() {
+    setScheduleEditing(false);
+    setScheduleDraft(null);
+  }
+
+  async function leaveHangout() {
+    if (!activity || leaving) {
+      return;
+    }
+
+    setLeaving(true);
+
+    try {
+      await apiFetch(`/activities/${activity.id}/leave`, {
+        method: "DELETE",
+      });
+      router.replace("/my-hangouts");
+    } catch (err) {
+      setLeaving(false);
+
+      Alert.alert(
+        "Couldn't leave hangout",
+        err instanceof Error ? err.message : "Something went wrong."
+      );
+    }
+  }
+
+  function confirmLeaveHangout() {
+    Alert.alert(
+      "Leave this hangout?",
+      "You'll stop seeing the group chat and album, and the host may need to approve you again.",
+      [
+        { text: "Stay", style: "cancel" },
+        { text: "Leave", style: "destructive", onPress: leaveHangout },
+      ]
+    );
+  }
+
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
@@ -316,6 +415,15 @@ export default function ActivityDetailsScreen() {
             onCancelHangout={confirmCancelHangout}
             removingMemberId={removingId}
             cancelling={cancelling}
+            onEditSchedule={openScheduleEditor}
+            scheduleEditing={scheduleEditing}
+            scheduleDraft={scheduleDraft}
+            onScheduleDraftChange={setScheduleDraft}
+            onSaveSchedule={saveSchedule}
+            onCancelScheduleEdit={cancelScheduleEditor}
+            savingSchedule={savingSchedule}
+            onLeaveHangout={confirmLeaveHangout}
+            leaving={leaving}
           />
         )}
       </View>

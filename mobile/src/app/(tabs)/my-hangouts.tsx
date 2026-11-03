@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 
 import { ApiError, apiFetch, getToken } from "@/lib/api";
+import { parseServerDate } from "@/lib/date";
 
 type BaseActivity = {
   id: number;
@@ -93,7 +94,7 @@ function formatDate(dateString: string | null) {
     return "Time not specified";
   }
 
-  const date = new Date(dateString);
+  const date = parseServerDate(dateString);
 
   if (Number.isNaN(date.getTime())) {
     return dateString;

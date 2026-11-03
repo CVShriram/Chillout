@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/lib/api";
+import { parseServerDate } from "@/lib/date";
 import { useViewerLocation } from "@/lib/location-context";
 
 const CATEGORIES = [
@@ -62,7 +63,7 @@ function formatDate(dateString: string | null) {
     return "Time to be decided";
   }
 
-  const date = new Date(dateString);
+  const date = parseServerDate(dateString);
 
   if (Number.isNaN(date.getTime())) {
     return dateString;

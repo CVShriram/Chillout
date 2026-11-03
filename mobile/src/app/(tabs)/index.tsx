@@ -16,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { parseServerDate } from "@/lib/date";
 import { useViewerLocation } from "@/lib/location-context";
 import {
   getCurrentLocationWithName,
@@ -86,7 +87,7 @@ function formatDate(dateString: string | null) {
     return "Time not specified";
   }
 
-  const date = new Date(dateString);
+  const date = parseServerDate(dateString);
 
   if (Number.isNaN(date.getTime())) {
     return dateString;

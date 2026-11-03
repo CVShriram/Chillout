@@ -8,6 +8,8 @@ import {
   View,
 } from "react-native";
 
+import DateTimeField from "@/components/date-time-field";
+import { parseServerDate } from "@/lib/date";
 import type { HangoutActivity, HangoutMember } from "@/lib/hangout-types";
 
 type InfoPanelProps = {
@@ -22,6 +24,15 @@ type InfoPanelProps = {
   onCancelHangout?: () => void;
   removingMemberId?: number | null;
   cancelling?: boolean;
+  onEditSchedule?: () => void;
+  scheduleEditing?: boolean;
+  scheduleDraft?: Date | null;
+  onScheduleDraftChange?: (value: Date) => void;
+  onSaveSchedule?: () => void;
+  onCancelScheduleEdit?: () => void;
+  savingSchedule?: boolean;
+  onLeaveHangout?: () => void;
+  leaving?: boolean;
 };
 
 function emojiForActivity(type: string) {
@@ -45,7 +56,7 @@ function formatDate(dateString: string | null) {
     return null;
   }
 
-  const date = new Date(dateString);
+  const date = parseServerDate(dateString);
 
   if (Number.isNaN(date.getTime())) {
     return dateString;
@@ -78,6 +89,15 @@ export function InfoPanel({
   onCancelHangout,
   removingMemberId = null,
   cancelling = false,
+  onEditSchedule,
+  scheduleEditing = false,
+  scheduleDraft = null,
+  onScheduleDraftChange,
+  onSaveSchedule,
+  onCancelScheduleEdit,
+  savingSchedule = false,
+  onLeaveHangout,
+  leaving = false,
 }: InfoPanelProps) {
   const full = activity.member_count >= activity.max_members;
   const when = formatDate(activity.start_time);
@@ -206,27 +226,113 @@ export function InfoPanel({
         </>
       ) : null}
 
-      {isCreator && onCancelHangout ? (
+      {isMember && !isCreator && onLeaveHangout ? (
         <>
-          <Text style={styles.sectionLabel}>HOST CONTROLS</Text>
+          <Text style={styles.sectionLabel}>MEMBERSHIP</Text>
 
           <TouchableOpacity
-            style={styles.cancelButton}
-            onPress={onCancelHangout}
-            disabled={cancelling}
+            style={styles.leaveButton}
+            onPress={onLeaveHangout}
+            disabled={leaving}
             activeOpacity={0.8}
           >
-            {cancelling ? (
+            {leaving ? (
               <ActivityIndicator color="#B8434E" />
             ) : (
-              <Text style={styles.cancelButtonText}>Cancel hangout</Text>
+              <Text style={styles.leaveButtonText}>Leave hangout</Text>
             )}
           </TouchableOpacity>
 
           <Text style={styles.cancelHint}>
-            This deletes the hangout for everyone — including the chat, album
-            and checklist. This cannot be undone.
+            You can ask the host to join again later. Your chat and album
+            contributions stay with the hangout.
           </Text>
+        </>
+      ) : null}
+
+      {isCreator && (onCancelHangout || onEditSchedule) ? (
+        <>
+          <Text style={styles.sectionLabel}>HOST CONTROLS</Text>
+
+          {onEditSchedule ? (
+            scheduleEditing ? (
+              <View style={styles.scheduleEditor}>
+                <Text style={styles.scheduleTitle}>
+                  When should this hangout happen?
+                </Text>
+
+                <DateTimeField
+                  value={scheduleDraft}
+                  onChange={onScheduleDraftChange ?? (() => {})}
+                />
+
+                <View style={styles.scheduleActions}>
+                  <TouchableOpacity
+                    style={styles.scheduleCancel}
+                    onPress={onCancelScheduleEdit}
+                    disabled={savingSchedule}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.scheduleCancelText}>Cancel</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.scheduleSave,
+                      (!scheduleDraft || savingSchedule) &&
+                        styles.scheduleSaveDisabled,
+                    ]}
+                    onPress={onSaveSchedule}
+                    disabled={!scheduleDraft || savingSchedule}
+                    activeOpacity={0.85}
+                  >
+                    {savingSchedule ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.scheduleSaveText}>Save time</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.scheduleButton}
+                onPress={onEditSchedule}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.scheduleButtonText}>
+                  {activity.is_planning
+                    ? "Set a date & time"
+                    : "Change date & time"}
+                </Text>
+              </TouchableOpacity>
+            )
+          ) : null}
+
+          {onCancelHangout ? (
+            <>
+              <TouchableOpacity
+                style={[
+                  styles.cancelButton,
+                  onEditSchedule ? styles.cancelButtonSpaced : null,
+                ]}
+                onPress={onCancelHangout}
+                disabled={cancelling}
+                activeOpacity={0.8}
+              >
+                {cancelling ? (
+                  <ActivityIndicator color="#B8434E" />
+                ) : (
+                  <Text style={styles.cancelButtonText}>Cancel hangout</Text>
+                )}
+              </TouchableOpacity>
+
+              <Text style={styles.cancelHint}>
+                This deletes the hangout for everyone — including the chat,
+                album and checklist. This cannot be undone.
+              </Text>
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -495,6 +601,91 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
 
+  leaveButton: {
+    height: 50,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E9C7CB",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  leaveButtonText: {
+    color: "#B8434E",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  scheduleButton: {
+    height: 50,
+    borderRadius: 16,
+    backgroundColor: "#171717",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  scheduleButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  scheduleEditor: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#E2DFD9",
+    padding: 14,
+    gap: 12,
+  },
+
+  scheduleTitle: {
+    color: "#171717",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  scheduleActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
+
+  scheduleCancel: {
+    flex: 1,
+    height: 44,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: "#D8D5CF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  scheduleCancelText: {
+    color: "#171717",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  scheduleSave: {
+    flex: 1,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: "#E85D68",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  scheduleSaveDisabled: {
+    opacity: 0.5,
+  },
+
+  scheduleSaveText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+
   cancelButton: {
     height: 50,
     borderRadius: 16,
@@ -503,6 +694,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
+  },
+
+  cancelButtonSpaced: {
+    marginTop: 10,
   },
 
   cancelButtonText: {
