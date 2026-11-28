@@ -8,11 +8,10 @@ This app has two deployables:
 The no-store release path is:
 
 - **Android:** EAS builds a direct-install **APK**; we share the download link in Instagram ads.
-- **iPhone:** EAS builds an **iOS production** app and uploads it to **TestFlight**; we share the TestFlight link.
+- **iPhone:** the **same Expo app compiles to a website**; we share an HTTPS link, and users can tap **Share → Add to Home Screen** for a full-screen app-like icon.
 
-iPhone cannot be installed from a plain download link like an APK. TestFlight is
-the fastest no-App-Store path, but it needs an Apple Developer account and has
-tester limits.
+This avoids Apple Developer, TestFlight, and App Store review entirely. The
+website needs HTTPS (Render provides it) for camera, photos, and location.
 
 ---
 
@@ -21,6 +20,7 @@ tester limits.
 - `render.yaml` — Render Blueprint for the API (including migrations on deploy).
 - `backend/bootstrap_database.py` — one-command fresh-database setup for Supabase.
 - `mobile/eas.json` — build profiles, including an `apk` profile for direct Android installs.
+- `mobile/public/manifest.json`, `mobile/public/icon.png`, `mobile/src/app/+html.tsx` — installable web/PWA shell for iPhone.
 - `backend/.env.example`, `mobile/.env.example` — environment templates.
 - `backend/Procfile` — generic host fallback.
 
@@ -142,36 +142,45 @@ Tips:
 
 ---
 
-## 5. iPhone TestFlight (needs Apple Developer account)
+## 5. iPhone website / PWA (no Apple account needed)
 
-1. Enroll in the Apple Developer Program ($99/year) and sign in to <https://appstoreconnect.apple.com>.
-2. Configure credentials:
-   ```powershell
-   cd mobile
-   eas credentials              # generate/upload APNs key and distribution cert
-   ```
-3. Build and upload:
-   ```powershell
-   eas build --platform ios --profile production
-   eas submit --platform ios --profile production
-   ```
-   In App Store Connect, add the app (bundle ID `com.hangout.app`) if EAS asks
-   for it, then wait for processing (often 10–30 minutes).
-4. In TestFlight, add internal testers (or enable external testing and submit
-   for Beta App Review), then copy the public TestFlight link for your ads.
+`render.yaml` already includes a static site service named `hangout-web`. It
+builds the Expo web export and publishes it over HTTPS.
 
-If you do not have an Apple Developer account yet, Android APK is the only
-immediate no-store distribution path for iPhone users too — but iphones cannot
-install the APK.
+1. During the Render Blueprint setup, when prompted for the `hangout-web`
+   service's `EXPO_PUBLIC_API_URL`, paste the API URL:
+   ```text
+   https://YOUR_SERVICE.onrender.com
+   ```
+   (The API service and the website are deployed together from `render.yaml`.)
+2. After deploy, open the website URL Render gives you, for example:
+   ```text
+   https://hangout-web.onrender.com
+   ```
+3. On iPhone, open that link in Safari, tap **Share**, then **Add to Home Screen**.
+   Hangout opens full-screen with its own icon, just like an app.
+
+What is included:
+
+- `mobile/public/manifest.json` — PWA name, colors, and icon.
+- `mobile/public/icon.png` — Home Screen icon (copied from the app icon).
+- `mobile/src/app/+html.tsx` — links the manifest and adds Apple meta tags.
+
+Limitations of the website version:
+
+- **Push notifications do not work on the website** (Expo push is native-only).
+  Chat/poll updates still appear via the existing in-app polling.
+- Location, camera/photo upload, and video playback work in Safari over HTTPS.
+- No offline support (no service worker) — users need an internet connection.
 
 ---
 
 ## 6. Push notifications and password recovery
 
-- Push tokens register automatically after sign-in once the EAS project is linked.
-- Configure APNs (iOS) and FCM/Android credentials with `eas credentials`.
-- Remote push does **not** work in Android Expo Go (SDK 53+); APK/TestFlight builds do.
-- Notification taps deep link to `/activity/{activityId}`.
+- Push tokens register automatically in the **Android APK** once the EAS project is linked.
+- Configure FCM/Android credentials with `eas credentials` for Android push.
+- Remote push does **not** work in Android Expo Go or in the iPhone website; the Android APK build does.
+- Notification taps deep link to `/activity/{activityId}` in the Android app.
 - Password recovery needs SMTP configured on Render. Without SMTP, production
   never leaks the OTP; the `dev_code` response exists only in local development.
 - Optional: set `EXPO_PUSH_ACCESS_TOKEN` in Render for higher Expo Push rate limits.
@@ -180,15 +189,15 @@ install the APK.
 
 ## 7. Launch checklist
 
-- [ ] GitHub repo created and `render.yaml` deployed; `/health` and `/db-test` OK.
-- [ ] `EXPO_PUBLIC_API_URL` set in EAS for production and preview.
+- [ ] GitHub repo created and both Render services deployed; `/health` and `/db-test` OK.
+- [ ] `EXPO_PUBLIC_API_URL` set for the web build and in EAS for Android.
 - [ ] Android `apk` build installed and tested on a real phone.
-- [ ] iOS production build uploaded to TestFlight; tester link works.
+- [ ] Website opens over HTTPS on iPhone and "Add to Home Screen" works.
 - [ ] SMTP configured if password recovery is required.
-- [ ] APNs/FCM credentials configured for push notifications.
-- [ ] Ad link points to the APK (Android) and TestFlight (iPhone).
+- [ ] FCM credentials configured if Android push notifications are required.
+- [ ] Ad link points to the APK (Android) and the website (iPhone).
 - [ ] Smoke test: sign-up, create hangout, chat, poll, album video, community
-      management, password reset, notification tap.
+      management, password reset (push taps on Android only).
 
-Store submission (Google Play / App Store) is a separate later step and needs
-store listings, privacy answers, screenshots, and review.
+Google Play / App Store submission is a separate later step and needs store
+listings, privacy answers, screenshots, and review. This release does not need it.

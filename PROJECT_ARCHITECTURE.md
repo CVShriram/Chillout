@@ -138,7 +138,8 @@ Tabs: Home (`(tabs)/index`), Explore (`(tabs)/explore`), Communities (`(tabs)/co
 - Mobile: `npx tsc --noEmit` → 0 errors; `npx expo install --check` up to date; `npx expo-doctor` 20/20; iOS + web exports succeed
 - Secrets: never committed; `.env`, `.env.*` (except examples), and `backend/uploads/` git-ignored
 - Deployment: `DEPLOYMENT.md`, `render.yaml` (Render Blueprint), `backend/bootstrap_database.py` (Supabase bootstrap), `backend/.env.example`, `mobile/.env.example`, `mobile/eas.json` (with `apk` profile), `backend/Procfile`
-- Release path: Android direct APK link from EAS; iPhone via TestFlight (no store launch initially)
+- Release path: Android direct APK link from EAS; iPhone via HTTPS website/PWA (Add to Home Screen, no store/Apple account)
+- Web/PWA: `mobile/public/manifest.json`, `mobile/public/icon.png`, `mobile/src/app/+html.tsx`; Render static service in `render.yaml`
 
 ## Dev Workflow
 - Start backend from repo root: `uvicorn backend.app.main:app --reload` (port 8000)

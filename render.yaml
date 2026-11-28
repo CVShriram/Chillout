@@ -24,6 +24,21 @@ services:
       # Render generates a strong random value (44 chars) on first deploy.
       - key: JWT_SECRET_KEY
         generateValue: true
-      # Native apps ignore CORS; "*" is acceptable only for this use case.
+      # Native apps ignore CORS; "*" is also required here because the website
+      # calls this API from a different origin using Bearer tokens (no cookies).
       - key: ALLOWED_ORIGINS
         value: "*"
+
+  # iPhone release: HTTPS website/PWA. Users can add it to the Home Screen.
+  - type: web
+    name: hangout-web
+    runtime: static
+    plan: free
+    buildCommand: cd mobile && npm install && npx expo export --platform web --output-dir dist-web
+    staticPublishPath: ./mobile/dist-web
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.3
+      # Baked into the web bundle at build time. Render prompts on first deploy.
+      - key: EXPO_PUBLIC_API_URL
+        sync: false

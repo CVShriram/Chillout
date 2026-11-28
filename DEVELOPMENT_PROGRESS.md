@@ -298,7 +298,7 @@ The fixed "Coffee / Football / Sports" list is now only a set of suggestions.
 
 ## Next Steps
 - Create a GitHub remote and push, then deploy `render.yaml` on Render and bootstrap the Supabase database with `backend/bootstrap_database.py`
-- Supply Expo/EAS credentials, set `EXPO_PUBLIC_API_URL`, build the Android `apk` profile and share the download link; configure Apple Developer/TestFlight for iPhone
+- Supply Expo/EAS credentials, set `EXPO_PUBLIC_API_URL`, build the Android `apk` profile and share the download link; deploy the Render static website for iPhone (Add to Home Screen)
 - Configure SMTP on the deployed API so password recovery works for real users
 - Verify map/GPS, camera/photo upload, in-app video and notification taps on a real device
 - Move uploaded media to persistent/object storage if the chosen host has an ephemeral filesystem

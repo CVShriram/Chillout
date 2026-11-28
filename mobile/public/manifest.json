@@ -1,0 +1,19 @@
+{
+  "name": "Hangout",
+  "short_name": "Hangout",
+  "description": "Find people to hang out with, chat, plan, and share memories.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#E85D68",
+  "background_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
