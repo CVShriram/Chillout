@@ -12,6 +12,13 @@
       "extends": "base",
       "distribution": "internal"
     },
+    "apk": {
+      "extends": "base",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
+    },
     "production": {
       "extends": "base"
     }

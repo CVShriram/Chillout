@@ -137,7 +137,8 @@ Tabs: Home (`(tabs)/index`), Explore (`(tabs)/explore`), Communities (`(tabs)/co
 - Backend (run from repo root): all 11 suites, **219 passing**
 - Mobile: `npx tsc --noEmit` → 0 errors; `npx expo install --check` up to date; `npx expo-doctor` 20/20; iOS + web exports succeed
 - Secrets: never committed; `.env`, `.env.*` (except examples), and `backend/uploads/` git-ignored
-- Deployment: `DEPLOYMENT.md`, `backend/.env.example`, `mobile/.env.example`, `mobile/eas.json`, `backend/Procfile`
+- Deployment: `DEPLOYMENT.md`, `render.yaml` (Render Blueprint), `backend/bootstrap_database.py` (Supabase bootstrap), `backend/.env.example`, `mobile/.env.example`, `mobile/eas.json` (with `apk` profile), `backend/Procfile`
+- Release path: Android direct APK link from EAS; iPhone via TestFlight (no store launch initially)
 
 ## Dev Workflow
 - Start backend from repo root: `uvicorn backend.app.main:app --reload` (port 8000)

@@ -1,0 +1,29 @@
+# Render Blueprint for the Hangout API.
+# Deploy from the repo root. The PostgreSQL database is external (Supabase).
+# See DEPLOYMENT.md for the full setup order.
+
+version: "1.0"
+
+services:
+  - type: web
+    name: hangout-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    preDeployCommand: python backend/migrate.py
+    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.9
+      - key: APP_ENV
+        value: production
+      # Supabase connection string. Render prompts you for this on first deploy.
+      - key: DATABASE_URL
+        sync: false
+      # Render generates a strong random value (44 chars) on first deploy.
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      # Native apps ignore CORS; "*" is acceptable only for this use case.
+      - key: ALLOWED_ORIGINS
+        value: "*"

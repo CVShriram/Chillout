@@ -2,142 +2,193 @@
 
 This app has two deployables:
 
-1. **API** — FastAPI + PostgreSQL/PostGIS (repo root, `backend/`).
-2. **Mobile app** — Expo SDK 58 app built with EAS (`mobile/`).
+1. **API** — FastAPI + PostgreSQL/PostGIS, deployed to **Render** with a **Supabase** database.
+2. **Mobile app** — Expo SDK 58 app built with **EAS**.
 
-Native builds need HTTPS for the API. Expo Go works on the same Wi-Fi for local
-testing, but a deployed build should point at the public API URL.
+The no-store release path is:
 
----
+- **Android:** EAS builds a direct-install **APK**; we share the download link in Instagram ads.
+- **iPhone:** EAS builds an **iOS production** app and uploads it to **TestFlight**; we share the TestFlight link.
 
-## 1. Deploy the API
-
-### Database
-
-Provision PostgreSQL with the PostGIS extension available. Create a database,
-then apply the baseline schema and all migrations from the repo root:
-
-```powershell
-$env:DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/hangout?sslmode=require"
-psql $env:DATABASE_URL -f backend/schema.sql
-backend\venv\Scripts\python.exe backend/migrate.py
-```
-
-`schema.sql` is the baseline dump; `migrate.py` applies `001_activity_community.sql`,
-`002_communities.sql`, and `003_account_recovery_and_push.sql`.
-
-### Environment
-
-Copy `backend/.env.example` to `backend/.env` locally, or set the same values in
-your host's dashboard. **Never commit `.env`.**
-
-| Variable | Required | Notes |
-| --- | --- | --- |
-| `DATABASE_URL` | Yes | Include `sslmode=require` for hosted Postgres. |
-| `APP_ENV` | Yes in prod | Set to `production`. Any other value uses development defaults. |
-| `JWT_SECRET_KEY` | Yes in prod | Random secret, at least 32 characters. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Changing it signs out all users. |
-| `ALLOWED_ORIGINS` | Yes in prod | Comma-separated browser origins. Use `*` only if the API is called exclusively by native apps. |
-| `SMTP_HOST`, `SMTP_FROM` | For recovery | Without these, password-reset email cannot be delivered. Dev builds may expose `dev_code`; production never does. |
-| `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_USE_SSL` | Optional | SMTP provider settings. |
-| `EXPO_PUSH_ACCESS_TOKEN` | Optional | Raises the Expo Push Service rate limit. |
-
-Production fails fast at startup if `APP_ENV=production` and either
-`JWT_SECRET_KEY` or `ALLOWED_ORIGINS` is missing/unsafe.
-
-### Run
-
-From the repo root:
-
-```powershell
-uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
-```
-
-Platforms that support a `Procfile` can use `backend/Procfile`. Health check:
-`GET /health`. Database check: `GET /db-test`.
-
-Uploaded album images/videos are written to `backend/uploads/` and served at
-`/media`. On ephemeral hosts, mount persistent storage there or replace the
-local storage layer with object storage before relying on albums long-term.
+iPhone cannot be installed from a plain download link like an APK. TestFlight is
+the fastest no-App-Store path, but it needs an Apple Developer account and has
+tester limits.
 
 ---
 
-## 2. Deploy the mobile app
+## What is already prepared in the repo
 
-### App identity
+- `render.yaml` — Render Blueprint for the API (including migrations on deploy).
+- `backend/bootstrap_database.py` — one-command fresh-database setup for Supabase.
+- `mobile/eas.json` — build profiles, including an `apk` profile for direct Android installs.
+- `backend/.env.example`, `mobile/.env.example` — environment templates.
+- `backend/Procfile` — generic host fallback.
 
-`mobile/app.json` uses:
+Validation before deployment: 219 backend tests pass, TypeScript 0 errors,
+Expo doctor 20/20, iOS + web exports succeed.
 
-- iOS bundle ID: `com.hangout.app`
-- Android package: `com.hangout.app`
-- URL scheme: `hangout`
+---
 
-Change these before the first store submission if you need different identifiers.
-They cannot be changed after a store listing is created without creating a new app.
+## 1. Supabase database (one-time, needs your login)
 
-### API URL
+1. Sign up / log in at <https://supabase.com> and create a new project.
+2. In **SQL Editor**, run:
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;
+   ```
+   (`backend/bootstrap_database.py` also tries this, but doing it here avoids
+   permission surprises.)
+3. In **Project Settings → Database → Connection string**, copy the connection
+   string that uses the pooler and includes `sslmode=require`. It looks like:
+   ```text
+   postgresql://postgres.PROJECT:PASSWORD@aws-0-REGION.pooler.supabase.com:6543/postgres?sslmode=require
+   ```
+4. On your computer, from the repo root, bootstrap the database:
 
-For local Expo Go, leave `EXPO_PUBLIC_API_URL` unset; `mobile/src/lib/api.ts`
-derives the LAN address automatically. For EAS builds, create an environment
-variable in the Expo dashboard (or with `eas env:create`) named
-`EXPO_PUBLIC_API_URL` for the production environment:
+   ```powershell
+   $env:DATABASE_URL="postgresql://postgres.PROJECT:PASSWORD@aws-0-REGION.pooler.supabase.com:6543/postgres?sslmode=require"
+   backend\venv\Scripts\python.exe backend\bootstrap_database.py
+   ```
 
-```text
-EXPO_PUBLIC_API_URL=https://your-api.example.com
-```
+   This applies `backend/schema.sql` (cleaned for hosted Postgres) and then all
+   migrations: `001_activity_community.sql`, `002_communities.sql`,
+   `003_account_recovery_and_push.sql`.
 
-`EXPO_PUBLIC_*` values are embedded in the app bundle and are visible to users;
-only put public configuration there.
+---
 
-### Build and submit
+## 2. Render API (one-time, needs your login)
+
+There is currently **no Git remote** in this repo. Render and EAS need the code
+in GitHub first.
+
+1. Create a new GitHub repository (can be private) and copy its URL.
+2. From the repo root:
+   ```powershell
+   git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
+   git push -u origin master
+   ```
+3. Log in to <https://render.com> → **New → Blueprint**.
+4. Connect the GitHub repo and select `render.yaml` at the repo root.
+5. When Render prompts for `DATABASE_URL`, paste the same Supabase connection
+   string from step 1.
+   - `JWT_SECRET_KEY` is generated automatically by Render.
+   - `APP_ENV=production`, `ALLOWED_ORIGINS=*`, and `PYTHON_VERSION=3.12.9` are already set.
+6. Click **Apply**. Render installs `backend/requirements.txt`, runs
+   `python backend/migrate.py`, and starts uvicorn.
+7. Confirm the API is live:
+   ```text
+   https://YOUR_SERVICE.onrender.com/health
+   https://YOUR_SERVICE.onrender.com/db-test
+   ```
+
+Notes:
+
+- The Render **Free** plan sleeps after inactivity, so the first request after a
+  quiet period can take ~30–60 seconds. Upgrade to Starter if that is annoying for users.
+- `ALLOWED_ORIGINS=*` is safe here because the clients are native apps; browsers
+  are not the intended client.
+- Uploaded album images/videos go to `backend/uploads/` on Render's local disk.
+  That works for testing but is not durable across deploys. Move to object storage
+  before relying on albums long-term.
+- To enable real password-reset emails later, add `SMTP_HOST`, `SMTP_PORT`,
+  `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` (and optionally
+  `SMTP_USE_SSL=true` for port 465) in the Render service's Environment tab.
+
+---
+
+## 3. Point the mobile app at the live API
 
 ```powershell
 cd mobile
-npm install
-npx expo-doctor
-npx tsc --noEmit
-
 npm install -g eas-cli
 eas login
 eas build:configure          # first time only; links the Expo project
-eas credentials              # configure APNs + Android upload keys
-eas build --platform ios --profile production
-eas build --platform android --profile production
-
-eas submit --platform ios --profile production
-eas submit --platform android --profile production
+eas env:set --name EXPO_PUBLIC_API_URL --value https://YOUR_SERVICE.onrender.com --environment production --visibility plaintext
+eas env:set --name EXPO_PUBLIC_API_URL --value https://YOUR_SERVICE.onrender.com --environment preview --visibility plaintext
 ```
 
-`mobile/eas.json` defines `development`, `preview`, and `production` profiles.
-Use `preview` for TestFlight/internal testing before submitting.
-
-### Push notifications
-
-Push token registration is automatic after sign-in. To receive remote pushes:
-
-- Link the EAS project so the app config gets an `extra.eas.projectId`, or set
-  `EXPO_PUBLIC_EXPO_PROJECT_ID` for local testing.
-- Configure APNs credentials with `eas credentials` for iOS.
-- Configure FCM / Google Services credentials for Android.
-- Send from Expo Push Service (`EXPO_PUSH_ACCESS_TOKEN` is optional).
-
-Remote push is unavailable in **Android Expo Go** (SDK 53+); use a development
-build or a production build. Local notifications and notification taps work in
-iOS Expo Go. Push delivery is best-effort and never blocks chat or poll writes.
-Notification taps deep link to `/activity/{id}`.
+`EXPO_PUBLIC_*` values are embedded in the app bundle and visible to users; only
+public configuration belongs there. Local Expo Go still auto-detects your LAN
+address when this is unset.
 
 ---
 
-## 3. Launch checklist
+## 4. Android direct APK link (no store)
 
-- [ ] Migrations applied; `/health` and `/db-test` return OK.
-- [ ] `APP_ENV=production`, unique `JWT_SECRET_KEY`, explicit `ALLOWED_ORIGINS`.
-- [ ] HTTPS API URL set in the EAS environment and reachable from a phone.
+The `apk` profile is already in `mobile/eas.json`.
+
+```powershell
+cd mobile
+npx expo-doctor
+npx tsc --noEmit
+eas build --platform android --profile apk
+```
+
+When the build finishes, EAS prints a build URL. Open it and download/copy the
+**.apk** URL. That is the link to put in your Instagram ads or bio.
+
+User experience:
+
+1. User opens the link on an Android phone.
+2. Android warns about "install from unknown sources"; user allows it once.
+3. App installs directly. No Play Store needed.
+
+Tips:
+
+- Use a short link/redirect (your domain, Linktree, or a GitHub Release asset)
+  so you can change the APK URL later without editing the ad.
+- Keep every new APK link; EAS build pages keep previous binaries.
+- Test on a real Android phone before running ads.
+
+---
+
+## 5. iPhone TestFlight (needs Apple Developer account)
+
+1. Enroll in the Apple Developer Program ($99/year) and sign in to <https://appstoreconnect.apple.com>.
+2. Configure credentials:
+   ```powershell
+   cd mobile
+   eas credentials              # generate/upload APNs key and distribution cert
+   ```
+3. Build and upload:
+   ```powershell
+   eas build --platform ios --profile production
+   eas submit --platform ios --profile production
+   ```
+   In App Store Connect, add the app (bundle ID `com.hangout.app`) if EAS asks
+   for it, then wait for processing (often 10–30 minutes).
+4. In TestFlight, add internal testers (or enable external testing and submit
+   for Beta App Review), then copy the public TestFlight link for your ads.
+
+If you do not have an Apple Developer account yet, Android APK is the only
+immediate no-store distribution path for iPhone users too — but iphones cannot
+install the APK.
+
+---
+
+## 6. Push notifications and password recovery
+
+- Push tokens register automatically after sign-in once the EAS project is linked.
+- Configure APNs (iOS) and FCM/Android credentials with `eas credentials`.
+- Remote push does **not** work in Android Expo Go (SDK 53+); APK/TestFlight builds do.
+- Notification taps deep link to `/activity/{activityId}`.
+- Password recovery needs SMTP configured on Render. Without SMTP, production
+  never leaks the OTP; the `dev_code` response exists only in local development.
+- Optional: set `EXPO_PUSH_ACCESS_TOKEN` in Render for higher Expo Push rate limits.
+
+---
+
+## 7. Launch checklist
+
+- [ ] GitHub repo created and `render.yaml` deployed; `/health` and `/db-test` OK.
+- [ ] `EXPO_PUBLIC_API_URL` set in EAS for production and preview.
+- [ ] Android `apk` build installed and tested on a real phone.
+- [ ] iOS production build uploaded to TestFlight; tester link works.
 - [ ] SMTP configured if password recovery is required.
-- [ ] EAS project linked; iOS/Android signing credentials configured.
-- [ ] Preview build installed and tested: sign-in, create hangout, chat, poll,
-      album video playback, community management, password reset, notification tap.
-- [ ] Production build submitted and store metadata/privacy answers prepared.
+- [ ] APNs/FCM credentials configured for push notifications.
+- [ ] Ad link points to the APK (Android) and TestFlight (iPhone).
+- [ ] Smoke test: sign-up, create hangout, chat, poll, album video, community
+      management, password reset, notification tap.
 
-TestFlight/App Store and Play Store submission still require your Apple Developer
-and Google Play accounts plus store listings; those credentials cannot be
-generated in the repository.
+Store submission (Google Play / App Store) is a separate later step and needs
+store listings, privacy answers, screenshots, and review.

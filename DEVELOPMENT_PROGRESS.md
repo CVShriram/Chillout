@@ -288,7 +288,8 @@ The fixed "Coffee / Football / Sports" list is now only a set of suggestions.
 - `expo-video`: album videos now play inline with native controls and fullscreen
 - `expo-notifications`: foreground handler, Expo push token registration on sign-in, token cleanup on sign-out, notification-tap deep links
 - `community-manager.tsx`: members list, promote/demote, remove, edit details, owner delete
-- Deployment config: `eas.json`, app identity (bundle ID/package/scheme), notification config plugin, `.env.example` files, `DEPLOYMENT.md`
+- Deployment config: `eas.json` (including `apk` direct-install profile), app identity (bundle ID/package/scheme), notification config plugin, `.env.example` files, `DEPLOYMENT.md`
+- Render Blueprint (`render.yaml`) and `backend/bootstrap_database.py` for one-command Supabase setup
 - All Expo SDK 58 dependencies aligned to the versions reported by `npx expo install --check`
 
 ### Quality
@@ -296,7 +297,8 @@ The fixed "Coffee / Football / Sports" list is now only a set of suggestions.
 - Mobile: `npx tsc --noEmit` 0 errors, `npx expo-doctor` 20/20, iOS and web exports succeed
 
 ## Next Steps
-- Supply Expo/EAS, Apple Developer and Google Play credentials, then build and submit with `eas build` / `eas submit`
+- Create a GitHub remote and push, then deploy `render.yaml` on Render and bootstrap the Supabase database with `backend/bootstrap_database.py`
+- Supply Expo/EAS credentials, set `EXPO_PUBLIC_API_URL`, build the Android `apk` profile and share the download link; configure Apple Developer/TestFlight for iPhone
 - Configure SMTP on the deployed API so password recovery works for real users
 - Verify map/GPS, camera/photo upload, in-app video and notification taps on a real device
 - Move uploaded media to persistent/object storage if the chosen host has an ephemeral filesystem
