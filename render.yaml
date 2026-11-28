@@ -32,7 +32,6 @@ services:
   - type: web
     name: hangout-web
     runtime: static
-    plan: free
     buildCommand: cd mobile && npm install && npx expo export --platform web --output-dir dist-web
     staticPublishPath: ./mobile/dist-web
     envVars:
