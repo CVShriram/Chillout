@@ -17,28 +17,37 @@ import DateTimeField, {
   formatDateTime,
 } from "@/components/date-time-field";
 import MapPicker from "@/components/map-picker";
+import {
+  ACTIVITY_PRESETS,
+  MAX_ACTIVITY_TYPE_LENGTH,
+  emojiForActivity,
+  normalizeActivityType,
+} from "@/lib/activity-types";
 import type { PickedLocation } from "@/lib/geo";
 import { useViewerLocation } from "@/lib/location-context";
-
-const ACTIVITY_TYPES = [
-  { name: "Coffee", emoji: "☕" },
-  { name: "Football", emoji: "⚽" },
-  { name: "Cricket", emoji: "🏏" },
-  { name: "Beach", emoji: "🏖️" },
-  { name: "Shopping", emoji: "🛍️" },
-  { name: "Gaming", emoji: "🎮" },
-  { name: "Movies", emoji: "🎬" },
-  { name: "Sports", emoji: "🏃" },
-];
 
 export default function CreateScreen() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [activityType, setActivityType] = useState("");
+  const [customType, setCustomType] = useState("");
+  const [customTypeMode, setCustomTypeMode] = useState(false);
   const [location, setLocation] = useState<PickedLocation | null>(null);
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [maxMembers, setMaxMembers] = useState("8");
   const [isPlanning, setIsPlanning] = useState(false);
+
+  const chosenType = customTypeMode ? customType.trim() : activityType;
+
+  function selectPresetType(name: string) {
+    setCustomTypeMode(false);
+    setActivityType(name);
+  }
+
+  function selectCustomType() {
+    setActivityType("");
+    setCustomTypeMode(true);
+  }
 
   const router = useRouter();
   const { viewerLocation } = useViewerLocation();
@@ -54,10 +63,12 @@ export default function CreateScreen() {
       return;
     }
 
-    if (!isPlanning && !activityType) {
+    if (!isPlanning && !chosenType) {
       Alert.alert(
-        "Choose an activity",
-        "Select what kind of hangout you're creating."
+        "Name your activity",
+        customTypeMode
+          ? "Type what you're planning, or pick one of the suggestions."
+          : "Select what kind of hangout you're creating."
       );
       return;
     }
@@ -92,8 +103,8 @@ export default function CreateScreen() {
       max_members: Number(maxMembers),
     };
 
-    if (activityType) {
-      body.activity_type = activityType;
+    if (chosenType) {
+      body.activity_type = normalizeActivityType(chosenType);
     }
 
     if (location) {
@@ -249,8 +260,9 @@ export default function CreateScreen() {
             </Text>
 
             <View style={styles.typeGrid}>
-              {ACTIVITY_TYPES.map((type) => {
+              {ACTIVITY_PRESETS.map((type) => {
                 const selected =
+                  !customTypeMode &&
                   activityType === type.name;
 
                 return (
@@ -262,7 +274,7 @@ export default function CreateScreen() {
                         styles.selectedTypeCard,
                     ]}
                     onPress={() =>
-                      setActivityType(type.name)
+                      selectPresetType(type.name)
                     }
                     activeOpacity={0.8}
                   >
@@ -291,6 +303,56 @@ export default function CreateScreen() {
                 );
               })}
             </View>
+
+            <TouchableOpacity
+              style={[
+                styles.typeCard,
+                styles.customTypeCard,
+                customTypeMode && styles.selectedTypeCard,
+              ]}
+              onPress={selectCustomType}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.typeEmoji}>✨</Text>
+
+              <Text
+                style={[
+                  styles.typeName,
+                  customTypeMode && styles.selectedTypeName,
+                ]}
+              >
+                Something else
+              </Text>
+
+              {customTypeMode && (
+                <View style={styles.selectedCheck}>
+                  <Text style={styles.checkText}>✓</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {customTypeMode && (
+              <View style={styles.customTypeRow}>
+                <Text style={styles.customTypeEmoji}>
+                  {emojiForActivity(customType)}
+                </Text>
+
+                <TextInput
+                  value={customType}
+                  onChangeText={setCustomType}
+                  placeholder="e.g. Book club, pottery, karaoke night"
+                  placeholderTextColor="#9A968F"
+                  style={styles.customTypeInput}
+                  maxLength={MAX_ACTIVITY_TYPE_LENGTH}
+                  autoFocus
+                  returnKeyType="done"
+                />
+              </View>
+            )}
+
+            <Text style={styles.helperText}>
+              Pick a suggestion or make up your own — anything goes.
+            </Text>
           </View>
 
           {/* DESCRIPTION */}
@@ -460,12 +522,7 @@ export default function CreateScreen() {
 
             <View style={styles.previewVisual}>
               <Text style={styles.previewEmoji}>
-                {activityType
-                  ? ACTIVITY_TYPES.find(
-                      (item) =>
-                        item.name === activityType
-                    )?.emoji
-                  : "✦"}
+                {chosenType ? emojiForActivity(chosenType) : "✦"}
               </Text>
             </View>
 
@@ -477,7 +534,7 @@ export default function CreateScreen() {
             </Text>
 
             <Text style={styles.previewType}>
-              {activityType || "Choose an activity"}
+              {chosenType || "Choose an activity"}
             </Text>
 
             <View style={styles.previewInfoRow}>
@@ -801,6 +858,36 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 11,
     fontWeight: "900",
+  },
+
+  customTypeCard: {
+    width: "100%",
+    marginTop: 0,
+  },
+
+  customTypeRow: {
+    height: 51,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: "#E85D68",
+    backgroundColor: "#FFF8F8",
+    marginTop: 9,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+
+  customTypeEmoji: {
+    fontSize: 19,
+    marginRight: 9,
+  },
+
+  customTypeInput: {
+    flex: 1,
+    height: "100%",
+    color: "#171717",
+    fontSize: 13,
+    fontWeight: "600",
   },
 
   /* ICON INPUT */

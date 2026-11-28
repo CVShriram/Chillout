@@ -15,6 +15,11 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { ApiError, apiFetch } from "@/lib/api";
+import {
+  ACTIVITY_PRESETS,
+  emojiForActivity,
+  mergeActivityTypes,
+} from "@/lib/activity-types";
 import { useAuth } from "@/lib/auth-context";
 import { parseServerDate } from "@/lib/date";
 import { useViewerLocation } from "@/lib/location-context";
@@ -55,32 +60,7 @@ type Activity = {
   distance_km: number | null;
 };
 
-const ACTIVITY_TYPES = [
-  { name: "Coffee", emoji: "☕" },
-  { name: "Football", emoji: "⚽" },
-  { name: "Cricket", emoji: "🏏" },
-  { name: "Beach", emoji: "🏖️" },
-  { name: "Shopping", emoji: "🛍️" },
-  { name: "Gaming", emoji: "🎮" },
-  { name: "Movies", emoji: "🎬" },
-  { name: "Sports", emoji: "🏃" },
-];
-
-function emojiForActivity(type: string) {
-  const value = type.toLowerCase();
-
-  if (value.includes("football")) return "⚽";
-  if (value.includes("cricket")) return "🏏";
-  if (value.includes("sport")) return "🏃";
-  if (value.includes("beach")) return "🏖️";
-  if (value.includes("coffee")) return "☕";
-  if (value.includes("cafe")) return "☕";
-  if (value.includes("shopping")) return "🛍️";
-  if (value.includes("gaming")) return "🎮";
-  if (value.includes("movie")) return "🎬";
-
-  return "✨";
-}
+const ACTIVITY_TYPES = ACTIVITY_PRESETS.map((preset) => preset.name);
 
 function formatDate(dateString: string | null) {
   if (!dateString) {
@@ -113,6 +93,7 @@ export default function HomeScreen() {
 
   const [showFilters, setShowFilters] = useState(false);
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [typeOptions, setTypeOptions] = useState<string[]>(ACTIVITY_TYPES);
 
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -216,6 +197,12 @@ export default function HomeScreen() {
       const data = await apiFetch<Activity[]>(path, { auth: false });
 
       setActivities(data);
+      setTypeOptions((current) =>
+        mergeActivityTypes(
+          current,
+          data.map((activity) => activity.activity_type)
+        )
+      );
     } catch (err) {
       console.log("API ERROR:", err);
 
@@ -451,13 +438,13 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.typeGrid}>
-            {ACTIVITY_TYPES.map((activity) => {
+            {typeOptions.map((typeName) => {
               const selected =
-                selectedTypes.includes(activity.name);
+                selectedTypes.includes(typeName);
 
               return (
                 <TouchableOpacity
-                  key={activity.name}
+                  key={typeName}
                   style={[
                     styles.typeOption,
                     selected
@@ -465,13 +452,13 @@ export default function HomeScreen() {
                       : null,
                   ]}
                   onPress={() =>
-                    toggleActivityType(activity.name)
+                    toggleActivityType(typeName)
                   }
                   activeOpacity={0.8}
                 >
                   <View style={styles.typeInitial}>
                     <Text style={styles.typeInitialText}>
-                      {activity.name.charAt(0)}
+                      {typeName.charAt(0)}
                     </Text>
                   </View>
 
@@ -483,7 +470,7 @@ export default function HomeScreen() {
                         : null,
                     ]}
                   >
-                    {activity.name}
+                    {typeName}
                   </Text>
 
                   {selected && (

@@ -87,7 +87,12 @@ def create_activity(
         )
 
         # A hangout with no decided time yet is "planning".
-        activity_type = (activity.activity_type or "").strip() or "Hangout"
+        # Commas are stripped because the feed filters accept a
+        # comma-separated list of types.
+        activity_type = (
+            " ".join((activity.activity_type or "").replace(",", " ").split())
+            or "Hangout"
+        )
         start_time = activity.start_time
 
         # Create activity

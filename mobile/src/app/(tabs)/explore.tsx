@@ -13,19 +13,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/lib/api";
+import { ACTIVITY_PRESETS, emojiForActivity, mergeActivityTypes } from "@/lib/activity-types";
 import { parseServerDate } from "@/lib/date";
 import { useViewerLocation } from "@/lib/location-context";
 
-const CATEGORIES = [
+const BASE_CATEGORIES = [
   "All",
-  "Coffee",
-  "Football",
-  "Cricket",
-  "Beach",
-  "Shopping",
-  "Gaming",
-  "Movies",
-  "Sports",
+  ...ACTIVITY_PRESETS.map((preset) => preset.name),
 ];
 
 const RADIUS_KM = 50;
@@ -41,22 +35,6 @@ type Activity = {
   member_count: number;
   distance_km?: number | null;
 };
-
-function emojiForActivity(type: string) {
-  const value = type.toLowerCase();
-
-  if (value.includes("football")) return "⚽";
-  if (value.includes("cricket")) return "🏏";
-  if (value.includes("sport")) return "🏃";
-  if (value.includes("beach")) return "🏖️";
-  if (value.includes("coffee")) return "☕";
-  if (value.includes("cafe")) return "☕";
-  if (value.includes("shopping")) return "🛍️";
-  if (value.includes("gaming")) return "🎮";
-  if (value.includes("movie")) return "🎬";
-
-  return "✨";
-}
 
 function formatDate(dateString: string | null) {
   if (!dateString) {
@@ -86,6 +64,7 @@ export default function ExploreScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [category, setCategory] = useState("All");
+  const [categories, setCategories] = useState<string[]>(BASE_CATEGORIES);
   const [query, setQuery] = useState("");
 
   const load = useCallback(
@@ -117,6 +96,12 @@ export default function ExploreScreen() {
         const data = await apiFetch<Activity[]>(path, { auth: false });
 
         setActivities(data);
+        setCategories((current) =>
+          mergeActivityTypes(
+            current,
+            data.map((activity) => activity.activity_type)
+          )
+        );
       } catch (err) {
         setError(
           err instanceof Error
@@ -226,7 +211,7 @@ export default function ExploreScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chips}
         >
-          {CATEGORIES.map((categoryName) => {
+          {categories.map((categoryName) => {
             const active = category === categoryName;
 
             return (

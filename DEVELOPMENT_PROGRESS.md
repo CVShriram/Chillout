@@ -251,6 +251,20 @@ Expo Go on the App Store only supports the latest SDK (58), so the mobile app wa
 - `npx expo export --platform ios` and `--platform web` both bundle successfully
 - Web output stays static (`app.json` sets `web.output: "static"`), so no server-rendering changes were needed
 
+## Phase 13: Free-form hangout types
+The fixed "Coffee / Football / Sports" list is now only a set of suggestions.
+### Mobile
+- New `mobile/src/lib/activity-types.ts`: shared presets, a much wider emoji lookup for custom names (books, pottery, karaoke, hiking, yoga, pets, ...), `normalizeActivityType()` and case-insensitive `mergeActivityTypes()`
+- Create screen has a **Something else ✨** card that reveals a text input (up to 40 characters); the live preview and posted `activity_type` use the typed value
+- Explore filter chips and Home's filter panel now grow automatically to include custom types seen in the feeds
+- Custom type validation: a name is required for scheduled hangouts, and commas are replaced with spaces so the comma-separated multi-select filters keep working
+### Backend
+- `POST /activities/` normalises `activity_type` the same way (whitespace collapsed, commas removed, blank → `Hangout`)
+- New `backend/tests/test_custom_activity_type.py` (18 E2E tests) covering round-trip, case-insensitive filtering, multi-select, normalisation, and the 100-character limit
+### Quality
+- Mobile `tsc --noEmit`: 0 errors
+- All 8 backend test suites pass; iOS bundle exports successfully
+
 ## Next Steps
 - Community admin/member management UI (`GET /communities/{id}/members`, promote/demote endpoints exist)
 - Owner edit/delete for communities (no backend endpoints yet)
