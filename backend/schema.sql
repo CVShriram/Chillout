@@ -42,7 +42,7 @@ SET default_table_access_method = heap;
 --
 
 CREATE TABLE public.activities (
-    id integer NOT NULL,
+    id integer NOT NULL PRIMARY KEY,
     creator_id integer,
     title character varying(200) NOT NULL,
     description text,
@@ -242,7 +242,7 @@ CREATE TABLE public.user_interests (
 --
 
 CREATE TABLE public.users (
-    id integer NOT NULL,
+    id integer NOT NULL PRIMARY KEY,
     name character varying(100) NOT NULL,
     email character varying(255) NOT NULL,
     password_hash text NOT NULL,
@@ -298,14 +298,6 @@ ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_
 
 
 --
--- Name: activities activities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.activities
-    ADD CONSTRAINT activities_pkey PRIMARY KEY (id);
-
-
---
 -- Name: activity_interests activity_interests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -351,14 +343,6 @@ ALTER TABLE ONLY public.user_interests
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_email_key UNIQUE (email);
-
-
---
--- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
 
 
 --

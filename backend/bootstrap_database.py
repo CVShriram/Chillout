@@ -15,6 +15,7 @@ so the file can be executed through psycopg2 on hosted PostgreSQL.
 """
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -29,9 +30,24 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 
 
 def clean_schema_sql(sql: str) -> str:
-    """Remove psql meta commands and session settings from pg_dump output."""
+    """Make the pg_dump baseline executable on a fresh hosted database.
 
-    kept = []
+    Removes psql-only meta commands and session settings, then converts inline
+    REFERENCES clauses into ALTER TABLE statements appended after every table
+    exists. The dump was taken from a database where ``users`` and
+    ``activities`` already had primary keys, so fresh databases cannot create
+    the inline foreign keys in their original position.
+    """
+
+    kept: list[str] = []
+    deferred_fks: list[str] = []
+    current_table: str | None = None
+    pending_column: str | None = None
+
+    create_table_re = re.compile(r"CREATE TABLE public\.(\w+)")
+    inline_fk_re = re.compile(
+        r"^\s*REFERENCES public\.(\w+)\((\w+)\) ON DELETE CASCADE,\s*$"
+    )
 
     for line in sql.splitlines():
         stripped = line.strip().upper()
@@ -44,7 +60,49 @@ def clean_schema_sql(sql: str) -> str:
         ):
             continue
 
+        create_match = create_table_re.search(line)
+        if create_match:
+            current_table = create_match.group(1)
+            pending_column = None
+            kept.append(line)
+            continue
+
+        fk_match = inline_fk_re.match(line)
+        if fk_match and current_table and pending_column:
+            target_table, target_column = fk_match.groups()
+            column = pending_column.strip().rstrip(",").split()[0]
+            constraint = f"{current_table}_{column}_fkey"
+            deferred_fks.append(
+                f"ALTER TABLE ONLY public.{current_table}\n"
+                f"    ADD CONSTRAINT {constraint} FOREIGN KEY ({column}) "
+                f"REFERENCES public.{target_table}({target_column}) "
+                "ON DELETE CASCADE;"
+            )
+            # Keep the column's comma now that its REFERENCES clause is gone.
+            kept.append(",")
+            pending_column = None
+            continue
+
+        if (
+            current_table
+            and stripped
+            and not stripped.startswith("--")
+            and not stripped.startswith("CREATE TABLE")
+            and not stripped.startswith(")")
+            and not stripped.startswith("CONSTRAINT")
+            and not stripped.startswith("PRIMARY KEY")
+            and not stripped.startswith("CHECK")
+            and not stripped.startswith("ALTER SEQUENCE")
+        ):
+            pending_column = line
+
         kept.append(line)
+
+    if deferred_fks:
+        kept.extend(
+            ["", "-- Inline foreign keys, added after all tables exist."]
+            + deferred_fks
+        )
 
     return "\n".join(kept)
 
@@ -62,16 +120,21 @@ def main() -> None:
 
     try:
         with connection.cursor() as cursor:
-            cursor.execute(
-                "CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;"
-            )
-            cursor.execute(schema_sql)
+            cursor.execute("SELECT to_regclass('public.activities')")
+            already_initialized = cursor.fetchone()[0] is not None
+
+            if already_initialized:
+                print("Baseline schema already present; skipping.")
+            else:
+                cursor.execute(
+                    "CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;"
+                )
+                cursor.execute(schema_sql)
+                print("Baseline schema applied.")
 
         connection.commit()
     finally:
         connection.close()
-
-    print("Baseline schema applied.")
 
     subprocess.run(
         [sys.executable, str(REPO_ROOT / "backend" / "migrate.py")],

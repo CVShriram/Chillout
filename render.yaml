@@ -2,15 +2,14 @@
 # Deploy from the repo root. The PostgreSQL database is external (Supabase).
 # See DEPLOYMENT.md for the full setup order.
 
-version: "1.0"
+version: "1"
 
 services:
   - type: web
     name: hangout-api
     runtime: python
     plan: free
-    buildCommand: pip install -r backend/requirements.txt
-    preDeployCommand: python backend/migrate.py
+    buildCommand: pip install -r backend/requirements.txt && python backend/migrate.py
     startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
