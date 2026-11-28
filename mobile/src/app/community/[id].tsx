@@ -25,6 +25,7 @@ import {
   resolveMediaUrl,
 } from "@/lib/api";
 import DateTimeField from "@/components/date-time-field";
+import { CommunityManager } from "@/components/community/community-manager";
 import { useAuth } from "@/lib/auth-context";
 import { parseServerDate } from "@/lib/date";
 import type { Community, CommunityPost } from "@/lib/hangout-types";
@@ -70,6 +71,7 @@ export default function CommunityScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
+  const [managing, setManaging] = useState(false);
 
   // Composer state
   const [composing, setComposing] = useState(false);
@@ -407,6 +409,16 @@ export default function CommunityScreen() {
                       : "Join community"}
                   </Text>
                 </TouchableOpacity>
+
+                {community.is_admin ? (
+                  <TouchableOpacity
+                    style={styles.manageButton}
+                    onPress={() => setManaging(true)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.manageText}>Manage community</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
 
               {/* ADMIN COMPOSER */}
@@ -702,6 +714,16 @@ export default function CommunityScreen() {
             </>
           ) : null}
         </ScrollView>
+
+        {community ? (
+          <CommunityManager
+            community={community}
+            visible={managing}
+            onClose={() => setManaging(false)}
+            onChanged={load}
+            onDeleted={() => router.replace("/communities")}
+          />
+        ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -775,6 +797,13 @@ const styles = StyleSheet.create({
   },
   membershipText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
   membershipTextJoined: { color: "#57534E" },
+  manageButton: { marginTop: 10, paddingVertical: 5, paddingHorizontal: 10 },
+  manageText: {
+    color: "#57534E",
+    fontSize: 12,
+    fontWeight: "800",
+    textDecorationLine: "underline",
+  },
   composeTrigger: {
     marginTop: 16,
     borderRadius: 16,

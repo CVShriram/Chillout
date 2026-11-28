@@ -1,5 +1,10 @@
 # Environment variables
 backend/.env
+backend/.env.*
+!backend/.env.example
+mobile/.env
+mobile/.env.*
+!mobile/.env.example
 
 # Python
 backend/venv/
@@ -14,6 +19,8 @@ mobile/node_modules/
 
 # Expo
 mobile/.expo/
+mobile/dist/
+mobile/dist-*/
 
 # OS
 .DS_Store

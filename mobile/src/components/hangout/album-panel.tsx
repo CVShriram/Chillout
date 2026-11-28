@@ -4,7 +4,6 @@ import {
   Alert,
   Dimensions,
   Image,
-  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +11,7 @@ import {
   View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { useVideoPlayer, VideoView } from "expo-video";
 
 import { apiFetch, resolveMediaUrl, uploadActivityMedia } from "@/lib/api";
 import type { AlbumItem } from "@/lib/hangout-types";
@@ -24,6 +24,26 @@ const TILE = Math.floor((width - H_PADDING * 2 - GAP) / 2);
 type AlbumPanelProps = {
   activityId: number;
 };
+
+/** In-app player for a video stored in the hangout album. */
+function AlbumVideoPlayer({ uri }: { uri: string }) {
+  const player = useVideoPlayer(uri, (instance) => {
+    instance.loop = false;
+  });
+
+  return (
+    <View style={styles.videoTile}>
+      <VideoView
+        player={player}
+        style={styles.video}
+        contentFit="cover"
+        nativeControls
+        fullscreenOptions={{ enable: true }}
+      />
+      <Text style={styles.videoLabel}>Video · tap to play</Text>
+    </View>
+  );
+}
 
 function fallbackName(asset: ImagePicker.ImagePickerAsset, index: number) {
   if (asset.fileName) {
@@ -115,14 +135,6 @@ export function AlbumPanel({ activityId }: AlbumPanelProps) {
     }
   }
 
-  function openItem(item: AlbumItem) {
-    if (item.media_type === "video") {
-      Linking.openURL(resolveMediaUrl(item.url)).catch(() => {
-        Alert.alert("Could not open", "No app available to open this video.");
-      });
-    }
-  }
-
   function confirmDelete(item: AlbumItem) {
     Alert.alert("Remove from album", "Delete this item for everyone?", [
       { text: "Cancel", style: "cancel" },
@@ -190,14 +202,7 @@ export function AlbumPanel({ activityId }: AlbumPanelProps) {
           items.map((item) => (
             <View key={item.id} style={styles.tile}>
               {item.media_type === "video" ? (
-                <TouchableOpacity
-                  style={styles.videoTile}
-                  onPress={() => openItem(item)}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.videoPlay}>▶</Text>
-                  <Text style={styles.videoLabel}>Video</Text>
-                </TouchableOpacity>
+                <AlbumVideoPlayer uri={resolveMediaUrl(item.url)} />
               ) : (
                 <Image
                   source={{ uri: resolveMediaUrl(item.url) }}
@@ -332,22 +337,22 @@ const styles = StyleSheet.create({
 
   videoTile: {
     width: "100%",
-    height: TILE,
     backgroundColor: "#171717",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
+    overflow: "hidden",
   },
 
-  videoPlay: {
-    color: "#FFFFFF",
-    fontSize: 30,
+  video: {
+    width: "100%",
+    height: TILE - 22,
+    backgroundColor: "#000000",
   },
 
   videoLabel: {
     color: "#D8D5CF",
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "700",
+    textAlign: "center",
+    paddingVertical: 5,
   },
 
   tileFooter: {

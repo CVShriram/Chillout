@@ -56,6 +56,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [initializing, setInitializing] = useState(true);
 
   const signOut = useCallback(async () => {
+    // Remove this device's push token while the session is still valid.
+    try {
+      await apiFetch("/auth/push-token", { method: "DELETE" });
+    } catch {
+      // Signing out must still work when offline or when no token was issued.
+    }
+
     await clearToken();
     setTokenState(null);
     setUser(null);

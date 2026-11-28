@@ -4,11 +4,13 @@ from pydantic import BaseModel, EmailStr, Field
 from pwdlib import PasswordHash
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-import os
+import secrets
 
 import jwt
 
+from backend.app.config import is_development, jwt_secret
 from backend.app.database import get_db_connection
+from backend.app.mailer import email_is_configured, send_password_reset_email
 
 
 router = APIRouter(
@@ -25,12 +27,9 @@ security = HTTPBearer()
 # JWT SETTINGS
 # =========================
 
-# Production deployments MUST set JWT_SECRET_KEY in the environment.
-# The fallback is for local development only.
-SECRET_KEY = os.getenv(
-    "JWT_SECRET_KEY",
-    "hangout-app-development-secret-change-later"
-)
+# Production deployments MUST set JWT_SECRET_KEY in the environment. The
+# fallback is for local development and the test suite only.
+SECRET_KEY = jwt_secret()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
@@ -66,6 +65,20 @@ class ProfileUpdateRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1)
     new_password: str = Field(min_length=6)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=6)
+
+
+class PushTokenRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=255)
 
 
 # =========================
@@ -480,6 +493,220 @@ def change_password(
         return {
             "message": "Password changed successfully"
         }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# FORGOT PASSWORD / OTP RESET
+# =========================
+
+RESET_MESSAGE = "If that email is registered, a reset code has been sent."
+RESET_CODE_MINUTES = 15
+RESET_RESEND_SECONDS = 60
+RESET_MAX_ATTEMPTS = 5
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest):
+    """Email a short-lived six-digit code.
+
+    The response is deliberately identical for registered and unknown emails so
+    the endpoint cannot be used to enumerate accounts. In local development,
+    when SMTP is not configured, the code is also returned as ``dev_code``.
+    """
+
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            SELECT id, otp_last_sent_at
+            FROM users
+            WHERE email = %s
+            """,
+            (payload.email,)
+        )
+        row = cursor.fetchone()
+
+        if not row:
+            return {"message": RESET_MESSAGE}
+
+        user_id, last_sent_at = row
+        now = datetime.now()
+
+        # Throttle resends without revealing whether the address exists.
+        if last_sent_at and (now - last_sent_at).total_seconds() < RESET_RESEND_SECONDS:
+            return {"message": RESET_MESSAGE}
+
+        code = f"{secrets.randbelow(1000000):06d}"
+
+        cursor.execute(
+            """
+            UPDATE users
+            SET otp_hash = %s,
+                otp_expires_at = %s,
+                otp_attempts = 0,
+                otp_last_sent_at = %s
+            WHERE id = %s
+            """,
+            (
+                password_hash.hash(code),
+                now + timedelta(minutes=RESET_CODE_MINUTES),
+                now,
+                user_id,
+            )
+        )
+        connection.commit()
+
+        delivered = False
+
+        try:
+            delivered = send_password_reset_email(payload.email, code)
+        except Exception as exc:
+            print(f"Warning: password reset email could not be sent: {exc}")
+
+        result = {"message": RESET_MESSAGE}
+
+        if (
+            not delivered
+            and is_development()
+            and not email_is_configured()
+        ):
+            result["dev_code"] = code
+
+        return result
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordRequest):
+    """Exchange a valid OTP for a new password and clear the recovery code."""
+
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            SELECT id, otp_hash, otp_expires_at, otp_attempts
+            FROM users
+            WHERE email = %s
+            """,
+            (payload.email,)
+        )
+        row = cursor.fetchone()
+
+        invalid = HTTPException(
+            status_code=400,
+            detail="Invalid or expired reset code"
+        )
+
+        if not row:
+            raise invalid
+
+        user_id, stored_hash, expires_at, attempts = row
+        attempts = attempts or 0
+
+        if (
+            not stored_hash
+            or not expires_at
+            or expires_at < datetime.now()
+            or attempts >= RESET_MAX_ATTEMPTS
+        ):
+            raise invalid
+
+        if not password_hash.verify(payload.code, stored_hash):
+            cursor.execute(
+                """
+                UPDATE users
+                SET otp_attempts = otp_attempts + 1
+                WHERE id = %s
+                """,
+                (user_id,)
+            )
+            connection.commit()
+            raise invalid
+
+        cursor.execute(
+            """
+            UPDATE users
+            SET password_hash = %s,
+                otp_hash = NULL,
+                otp_expires_at = NULL,
+                otp_attempts = 0,
+                otp_last_sent_at = NULL
+            WHERE id = %s
+            """,
+            (password_hash.hash(payload.new_password), user_id)
+        )
+
+        # Force devices to register their push token again with the new session.
+        cursor.execute("DELETE FROM user_push_tokens WHERE user_id = %s", (user_id,))
+        connection.commit()
+
+        return {"message": "Password reset successfully"}
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# PUSH TOKEN REGISTRATION
+# =========================
+
+@router.post("/push-token")
+def register_push_token(
+    payload: PushTokenRequest,
+    user_id: int = Depends(get_current_user)
+):
+    token = payload.token.strip()
+    now = datetime.now()
+
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            INSERT INTO user_push_tokens (user_id, token, created_at, updated_at)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (token) DO UPDATE
+            SET user_id = EXCLUDED.user_id,
+                updated_at = EXCLUDED.updated_at
+            """,
+            (user_id, token, now, now)
+        )
+
+        connection.commit()
+
+        return {"message": "Push token registered"}
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+@router.delete("/push-token")
+def remove_push_token(user_id: int = Depends(get_current_user)):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+        cursor.execute("DELETE FROM user_push_tokens WHERE user_id = %s", (user_id,))
+        connection.commit()
+
+        return {"message": "Push token removed"}
 
     finally:
         cursor.close()

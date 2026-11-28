@@ -1,7 +1,7 @@
 # Hangout App - Development Progress
 
-**Commit:** a4a857c  
-**Date:** 2026-11-03
+**Status:** complete-app integration (deployment-ready)
+**Date:** 2026-11-28
 
 ## Phase 0: Audit
 - Explored repo layout (mobile/ Expo SDK 57, backend/ FastAPI + PostgreSQL + PostGIS)
@@ -265,16 +265,45 @@ The fixed "Coffee / Football / Sports" list is now only a set of suggestions.
 - Mobile `tsc --noEmit`: 0 errors
 - All 8 backend test suites pass; iOS bundle exports successfully
 
+## Phase 14: Complete-app integration and deployment readiness
+### Backend
+- Community administration:
+  - `PATCH /communities/{id}` (admin) and `DELETE /communities/{id}` (owner only)
+  - `DELETE /communities/{id}/members/{member_id}` (admin; owner cannot be removed)
+  - Community payloads now include `is_owner`, so the UI can hide owner-only controls
+- Account recovery:
+  - `POST /auth/forgot-password` mails a hashed six-digit code (15-minute expiry, 60-second resend throttle, five attempts)
+  - `POST /auth/reset-password` exchanges the code for a new password and invalidates push tokens
+  - Unknown emails get the same response; `dev_code` is returned only in local development without SMTP
+- Push notifications:
+  - `POST/DELETE /auth/push-token` manages Expo tokens
+  - Chat messages and poll creation notify members best-effort; stale tokens are removed automatically
+  - Push payloads deep link to `/activity/{id}`
+- New `backend/app/config.py`: production requires a strong `JWT_SECRET_KEY` and explicit `ALLOWED_ORIGINS`; development defaults remain unchanged
+- New migration `003_account_recovery_and_push.sql` (OTP columns defensively + `user_push_tokens`)
+- New test suites: `test_community_admin.py`, `test_password_reset.py`, `test_push_notifications.py`
+
+### Mobile
+- `forgot-password.tsx`: request code, enter code, set a new password; linked from `AuthForm`
+- `expo-video`: album videos now play inline with native controls and fullscreen
+- `expo-notifications`: foreground handler, Expo push token registration on sign-in, token cleanup on sign-out, notification-tap deep links
+- `community-manager.tsx`: members list, promote/demote, remove, edit details, owner delete
+- Deployment config: `eas.json`, app identity (bundle ID/package/scheme), notification config plugin, `.env.example` files, `DEPLOYMENT.md`
+- All Expo SDK 58 dependencies aligned to the versions reported by `npx expo install --check`
+
+### Quality
+- Backend: all 11 suites pass (219 tests total)
+- Mobile: `npx tsc --noEmit` 0 errors, `npx expo-doctor` 20/20, iOS and web exports succeed
+
 ## Next Steps
-- Community admin/member management UI (`GET /communities/{id}/members`, promote/demote endpoints exist)
-- Owner edit/delete for communities (no backend endpoints yet)
-- Photo/video playback in-app (currently videos open via the OS)
-- Push notifications for chat/poll activity (currently 4s polling)
-- Optional: forgot-password / OTP email verification (schema columns already exist)
-- Verify the map/GPS, image upload and timezone display on a real device (not possible in current environment)
+- Supply Expo/EAS, Apple Developer and Google Play credentials, then build and submit with `eas build` / `eas submit`
+- Configure SMTP on the deployed API so password recovery works for real users
+- Verify map/GPS, camera/photo upload, in-app video and notification taps on a real device
+- Move uploaded media to persistent/object storage if the chosen host has an ephemeral filesystem
 
 ## Known Notes
 - Backend must run from repo root: `uvicorn backend.app.main:app`
 - Endpoint is `GET /activities/me` (not `/activities/my`)
 - Times are stored as UTC in `timestamp without time zone`; the API returns them without `Z`, so mobile must use `parseServerDate()`
+- Remote push is unavailable in Android Expo Go (SDK 53+); use an EAS development/production build. iOS local notifications work in Expo Go.
 - Tests create temporary users and clean up afterwards

@@ -54,6 +54,12 @@ class CommunityCreate(BaseModel):
     city: Optional[str] = Field(default=None, max_length=120)
 
 
+class CommunityUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    city: Optional[str] = Field(default=None, max_length=120)
+
+
 # =========================
 # HELPERS
 # =========================
@@ -242,6 +248,12 @@ def serialize_community(cursor, row, viewer_id: Optional[int]) -> dict:
     community_id = row[0]
     role = membership_role(cursor, community_id, viewer_id)
 
+    cursor.execute(
+        "SELECT created_by FROM communities WHERE id = %s",
+        (community_id,)
+    )
+    owner = cursor.fetchone()
+
     return {
         "id": community_id,
         "name": row[1],
@@ -252,6 +264,11 @@ def serialize_community(cursor, row, viewer_id: Optional[int]) -> dict:
         "member_count": member_count(cursor, community_id),
         "is_member": role is not None,
         "is_admin": role == "admin",
+        "is_owner": (
+            viewer_id is not None
+            and owner is not None
+            and viewer_id == owner[0]
+        ),
     }
 
 
@@ -359,6 +376,7 @@ def create_community(
                 "member_count": 1,
                 "is_member": True,
                 "is_admin": True,
+                "is_owner": True,
             },
         }
 
@@ -407,6 +425,103 @@ def get_community(
         result["creator_name"] = creator[0] if creator else None
 
         return result
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+@router.patch("/{community_id}")
+def update_community(
+    community_id: int,
+    patch: CommunityUpdate,
+    user_id: int = Depends(get_current_user)
+):
+    """Admins can edit the name, description and city of their community."""
+
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+        require_admin(cursor, community_id, user_id)
+
+        cursor.execute(
+            """
+            SELECT name, description, city
+            FROM communities
+            WHERE id = %s
+            """,
+            (community_id,)
+        )
+        current = cursor.fetchone()
+
+        name = (
+            patch.name.strip()
+            if patch.name is not None
+            else current[0]
+        )
+
+        if not name:
+            raise HTTPException(status_code=422, detail="Name cannot be blank")
+
+        description = (
+            patch.description.strip() or None
+            if patch.description is not None
+            else current[1]
+        )
+        city = (
+            patch.city.strip() or None
+            if patch.city is not None
+            else current[2]
+        )
+
+        cursor.execute(
+            """
+            UPDATE communities
+            SET name = %s, description = %s, city = %s
+            WHERE id = %s
+            RETURNING id, name, description, city, cover_url, created_at
+            """,
+            (name, description, city, community_id)
+        )
+
+        row = cursor.fetchone()
+        connection.commit()
+
+        return {"message": "Community updated", "community": serialize_community(cursor, row, user_id)}
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+@router.delete("/{community_id}")
+def delete_community(
+    community_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    """Only the owner can delete a community and its feed."""
+
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+        created_by = require_community(cursor, community_id)
+
+        if created_by != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the community owner can delete it"
+            )
+
+        cursor.execute("DELETE FROM communities WHERE id = %s", (community_id,))
+
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Community not found")
+
+        connection.commit()
+
+        return {"message": "Community deleted", "id": community_id}
 
     finally:
         cursor.close()
@@ -528,6 +643,51 @@ def list_members(
             ],
             "member_count": member_count(cursor, community_id),
             "is_admin": membership_role(cursor, community_id, user_id) == "admin",
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+@router.delete("/{community_id}/members/{member_id}")
+def remove_community_member(
+    community_id: int,
+    member_id: int,
+    user_id: int = Depends(get_current_user)
+):
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.cursor()
+        created_by = require_admin(cursor, community_id, user_id)
+
+        if member_id == created_by:
+            raise HTTPException(
+                status_code=400,
+                detail="The community owner cannot be removed"
+            )
+
+        cursor.execute(
+            """
+            DELETE FROM community_members
+            WHERE community_id = %s AND user_id = %s
+            """,
+            (community_id, member_id)
+        )
+
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="That person is not a member of this community"
+            )
+
+        connection.commit()
+
+        return {
+            "message": "Member removed",
+            "community_id": community_id,
+            "user_id": member_id,
         }
 
     finally:

@@ -1,16 +1,18 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "Hangout",
+    "slug": "hangout",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mobile",
+    "scheme": "hangout",
     "userInterfaceStyle": "light",
     "ios": {
+      "bundleIdentifier": "com.hangout.app",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.hangout.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -47,7 +49,19 @@
           "photosPermission": "Allow $(PRODUCT_NAME) to access your photos so you can share them in a hangout album.",
           "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera so you can take photos for a hangout album."
         }
-      ]
+      ],
+      "expo-video",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "hangout-default",
+          "enableRemoteNotifications": true,
+          "enableBackgroundRemoteNotifications": false
+        }
+      ],
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

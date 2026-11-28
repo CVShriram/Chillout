@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from typing import Optional
 
 from backend.app.database import get_db_connection
+from backend.app.push import send_push_to_users
 from backend.app.routes.auth import get_current_user
 
 
@@ -82,6 +83,52 @@ def require_member(cursor, activity_id: int, user_id: int) -> int:
         )
 
     return creator_id
+
+
+def notify_activity_members(
+    activity_id: int,
+    exclude_user_id: int,
+    title: str,
+    body: str,
+    kind: str,
+):
+    """Best-effort push to everyone else in the hangout.
+
+    Called only after the message/poll has been committed, so delivery failures
+    can never roll back or fail the original request.
+    """
+
+    try:
+        connection = get_db_connection()
+
+        try:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                SELECT user_id
+                FROM activity_members
+                WHERE activity_id = %s
+                  AND user_id <> %s
+                """,
+                (activity_id, exclude_user_id),
+            )
+            user_ids = [row[0] for row in cursor.fetchall()]
+        finally:
+            connection.close()
+
+        if user_ids:
+            send_push_to_users(
+                user_ids,
+                title=title,
+                body=body,
+                data={
+                    "url": f"/activity/{activity_id}",
+                    "activityId": activity_id,
+                    "kind": kind,
+                },
+            )
+    except Exception as exc:
+        print(f"Warning: could not notify hangout members: {exc}")
 
 
 def fetch_poll(cursor, poll_id: int, viewer_id: int) -> dict:
@@ -390,6 +437,14 @@ def create_message(
 
         connection.commit()
 
+        notify_activity_members(
+            activity_id,
+            user_id,
+            title="New hangout message",
+            body=message.body.strip()[:160],
+            kind="message",
+        )
+
         return {
             "id": row[0],
             "user_id": user_id,
@@ -486,6 +541,14 @@ def create_poll(
             )
 
         connection.commit()
+
+        notify_activity_members(
+            activity_id,
+            user_id,
+            title="New hangout poll",
+            body=question[:160],
+            kind="poll",
+        )
 
         return {
             "id": message_id,

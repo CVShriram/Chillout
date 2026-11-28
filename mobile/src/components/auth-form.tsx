@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useRouter } from "expo-router";
 
 import { useAuth } from "@/lib/auth-context";
 
@@ -15,6 +16,7 @@ type Props = {
 };
 
 export default function AuthForm({ onSuccess }: Props) {
+  const router = useRouter();
   const { signIn, signUp } = useAuth();
 
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -124,6 +126,20 @@ export default function AuthForm({ onSuccess }: Props) {
         )}
       </TouchableOpacity>
 
+      {isRegister ? null : (
+        <TouchableOpacity
+          onPress={() =>
+            router.push({
+              pathname: "/forgot-password",
+              params: { email: email.trim() },
+            })
+          }
+          activeOpacity={0.8}
+        >
+          <Text style={styles.forgotText}>Forgot password?</Text>
+        </TouchableOpacity>
+      )}
+
       <TouchableOpacity
         style={styles.switch}
         onPress={() => {
@@ -226,5 +242,13 @@ const styles = StyleSheet.create({
     color: "#171717",
     fontSize: 13,
     fontWeight: "700",
+  },
+  forgotText: {
+    color: "#57534E",
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "center",
+    textDecorationLine: "underline",
+    marginTop: 12,
   },
 });

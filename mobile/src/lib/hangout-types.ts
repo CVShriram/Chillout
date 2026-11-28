@@ -86,6 +86,7 @@ export type Community = {
   member_count: number;
   is_member: boolean;
   is_admin: boolean;
+  is_owner?: boolean;
   creator_name?: string | null;
 };
 
