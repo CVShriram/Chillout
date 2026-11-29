@@ -37,6 +37,6 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 22.23.3
-      # Baked into the web bundle at build time. Render prompts on first deploy.
+      # Baked into the web bundle at build time.
       - key: EXPO_PUBLIC_API_URL
-        sync: false
+        value: https://hangout-api-u8wh.onrender.com
