@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Hangout",
+    "name": "Chillout",
     "slug": "hangout",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -9,7 +9,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.hangout.app",
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/icon.png"
     },
     "android": {
       "package": "com.hangout.app",
@@ -23,6 +23,8 @@
     },
     "web": {
       "output": "static",
+      "name": "Chillout",
+      "shortName": "Chillout",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [

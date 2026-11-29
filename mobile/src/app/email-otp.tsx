@@ -102,7 +102,7 @@ export default function EmailOtpScreen() {
           </TouchableOpacity>
 
           <View style={styles.card}>
-            <Text style={styles.logo}>HANGOUT</Text>
+            <Text style={styles.logo}>CHILLOUT</Text>
             <Text style={styles.title}>Sign in with email</Text>
             <Text style={styles.subtitle}>
               {step === "request"

@@ -56,7 +56,7 @@ async function registerForPushNotifications() {
 
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("hangout-default", {
-      name: "Hangout",
+      name: "Chillout",
       description: "Messages and polls in your hangouts",
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],

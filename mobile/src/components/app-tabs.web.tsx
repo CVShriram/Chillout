@@ -117,7 +117,7 @@ export function CustomTabList(
           type="smallBold"
           style={styles.brandText}
         >
-          HANGOUT
+          CHILLOUT
         </ThemedText>
 
         {props.children}

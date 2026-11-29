@@ -2,7 +2,7 @@ import { ScrollViewStyleReset, useServerDocumentContext } from "expo-router/html
 import type { PropsWithChildren } from "react";
 
 /**
- * Web-only root document. Adds PWA metadata so iPhone users can open Hangout in
+ * Web-only root document. Adds PWA metadata so iPhone users can open Chillout in
  * Safari and tap "Add to Home Screen" to get a full-screen app-like icon.
  */
 export default function Root({ children }: PropsWithChildren) {
@@ -23,7 +23,7 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="apple-touch-icon" href="/icon.png" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="Hangout" />
+        <meta name="apple-mobile-web-app-title" content="Chillout" />
         <meta name="theme-color" content="#E85D68" />
 
         <ScrollViewStyleReset />

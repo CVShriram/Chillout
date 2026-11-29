@@ -1,7 +1,10 @@
 {
   "build": {
     "base": {
-      "node": "22.23.3"
+      "node": "22.23.3",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://hangout-api-u8wh.onrender.com"
+      }
     },
     "development": {
       "extends": "base",

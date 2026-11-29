@@ -127,7 +127,7 @@ export default function ForgotPasswordScreen() {
           </TouchableOpacity>
 
           <View style={styles.card}>
-            <Text style={styles.logo}>HANGOUT</Text>
+            <Text style={styles.logo}>CHILLOUT</Text>
             <Text style={styles.title}>Reset password</Text>
             <Text style={styles.subtitle}>
               {step === "request"

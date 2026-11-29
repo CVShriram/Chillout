@@ -65,10 +65,10 @@ export default function AuthForm({ onSuccess }: Props) {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.logo}>HANGOUT</Text>
+      <Text style={styles.logo}>CHILLOUT</Text>
 
       <Text style={styles.title}>
-        {isRegister ? "Join Hangout" : "Welcome back"}
+        {isRegister ? "Join Chillout" : "Welcome back"}
       </Text>
 
       <Text style={styles.subtitle}>

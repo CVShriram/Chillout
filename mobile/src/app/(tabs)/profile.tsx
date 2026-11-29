@@ -285,7 +285,7 @@ export default function ProfileScreen() {
           <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>
 
-        <Text style={styles.version}>Hangout</Text>
+        <Text style={styles.version}>Chillout</Text>
       </ScrollView>
     </SafeAreaView>
   );

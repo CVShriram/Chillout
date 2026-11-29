@@ -342,7 +342,7 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <View>
           <Text style={styles.logo}>
-            HANGOUT
+            CHILLOUT
           </Text>
 
           <Text style={styles.subtitle}>

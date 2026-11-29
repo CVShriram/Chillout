@@ -1,7 +1,7 @@
 {
-  "name": "Hangout",
-  "short_name": "Hangout",
-  "description": "Find people to hang out with, chat, plan, and share memories.",
+  "name": "Chillout",
+  "short_name": "Chillout",
+  "description": "Find people to chill out with, chat, plan, and share memories.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

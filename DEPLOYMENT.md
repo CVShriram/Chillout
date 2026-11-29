@@ -1,4 +1,4 @@
-# Hangout deployment guide
+# Chillout deployment guide
 
 This app has two deployables:
 
@@ -170,7 +170,7 @@ builds the Expo web export and publishes it over HTTPS.
    https://hangout-web-jvnn.onrender.com
    ```
 3. On iPhone, open that link in Safari, tap **Share**, then **Add to Home Screen**.
-   Hangout opens full-screen with its own icon, just like an app.
+   Chillout opens full-screen with its own icon, just like an app.
 
 What is included:
 
