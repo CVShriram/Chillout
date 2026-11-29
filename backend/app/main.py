@@ -13,7 +13,7 @@ from backend.app.routes.media import router as media_router
 from backend.app.storage import MEDIA_ROOT
 
 
-app = FastAPI(title="Hangout App API")
+app = FastAPI(title="Chillout App API")
 
 
 # =========================
@@ -62,7 +62,7 @@ app.mount(
 @app.get("/")
 def root():
     return {
-        "message": "Hangout App API is running!"
+        "message": "Chillout App API is running!"
     }
 
 

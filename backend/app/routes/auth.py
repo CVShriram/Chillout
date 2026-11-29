@@ -691,7 +691,7 @@ def _normalised_email(email: str) -> str:
 def _name_from_email(email: str) -> str:
     local = email.split("@", 1)[0]
     name = local.replace(".", " ").replace("_", " ").replace("-", " ").strip()
-    return (name.title() or "Hangout User")[:100]
+    return (name.title() or "Chillout User")[:100]
 
 
 @router.post("/request-otp")

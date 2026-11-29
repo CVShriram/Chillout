@@ -73,8 +73,8 @@ def send_password_reset_email(to_email: str, code: str) -> bool:
     return _send_code_email(
         to_email,
         code,
-        "Your Hangout password reset code",
-        "Use this code to reset your Hangout password:",
+        "Your Chillout password reset code",
+        "Use this code to reset your Chillout password:",
     )
 
 
@@ -84,6 +84,6 @@ def send_login_code_email(to_email: str, code: str) -> bool:
     return _send_code_email(
         to_email,
         code,
-        "Your Hangout sign-in code",
-        "Use this code to sign in to Hangout:",
+        "Your Chillout sign-in code",
+        "Use this code to sign in to Chillout:",
     )
