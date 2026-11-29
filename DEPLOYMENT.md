@@ -13,6 +13,16 @@ The no-store release path is:
 This avoids Apple Developer, TestFlight, and App Store review entirely. The
 website needs HTTPS (Render provides it) for camera, photos, and location.
 
+Live services for this deployment:
+
+| Service | URL |
+| --- | --- |
+| API | `https://hangout-api-u8wh.onrender.com` |
+| Website / PWA | `https://hangout-web-jvnn.onrender.com` |
+
+Both are on Render's free plan, so the first request after inactivity can take
+~30–60 seconds while the instance wakes up.
+
 ---
 
 ## What is already prepared in the repo
@@ -58,14 +68,14 @@ Expo doctor 20/20, iOS + web exports succeed.
 
 ## 2. Render API (one-time, needs your login)
 
-There is currently **no Git remote** in this repo. Render and EAS need the code
-in GitHub first.
+The code is already pushed to `https://github.com/CVShriram/Chillout.git` on
+the `main` branch. To deploy a copy elsewhere:
 
 1. Create a new GitHub repository (can be private) and copy its URL.
 2. From the repo root:
    ```powershell
    git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
-   git push -u origin master
+   git push -u origin main
    ```
 3. Log in to <https://render.com> → **New → Blueprint**.
 4. Connect the GitHub repo and select `render.yaml` at the repo root.
@@ -90,9 +100,11 @@ Notes:
 - Uploaded album images/videos go to `backend/uploads/` on Render's local disk.
   That works for testing but is not durable across deploys. Move to object storage
   before relying on albums long-term.
-- To enable real password-reset emails later, add `SMTP_HOST`, `SMTP_PORT`,
-  `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` (and optionally
-  `SMTP_USE_SSL=true` for port 465) in the Render service's Environment tab.
+- To deliver real password-reset **and passwordless sign-in codes**, add
+  `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` (and
+  optionally `SMTP_USE_SSL=true` for port 465) in the Render API service's
+  Environment tab, then redeploy. Without these, production never leaks codes;
+  the `dev_code` response exists only in local development.
 
 ---
 
@@ -103,8 +115,8 @@ cd mobile
 npm install -g eas-cli
 eas login
 eas build:configure          # first time only; links the Expo project
-eas env:set --name EXPO_PUBLIC_API_URL --value https://YOUR_SERVICE.onrender.com --environment production --visibility plaintext
-eas env:set --name EXPO_PUBLIC_API_URL --value https://YOUR_SERVICE.onrender.com --environment preview --visibility plaintext
+eas env:set --name EXPO_PUBLIC_API_URL --value https://hangout-api-u8wh.onrender.com --environment production --visibility plaintext
+eas env:set --name EXPO_PUBLIC_API_URL --value https://hangout-api-u8wh.onrender.com --environment preview --visibility plaintext
 ```
 
 `EXPO_PUBLIC_*` values are embedded in the app bundle and visible to users; only
@@ -147,15 +159,15 @@ Tips:
 `render.yaml` already includes a static site service named `hangout-web`. It
 builds the Expo web export and publishes it over HTTPS.
 
-1. During the Render Blueprint setup, when prompted for the `hangout-web`
-   service's `EXPO_PUBLIC_API_URL`, paste the API URL:
+1. `render.yaml` bakes the API URL into the web bundle at build time:
    ```text
-   https://YOUR_SERVICE.onrender.com
+   https://hangout-api-u8wh.onrender.com
    ```
-   (The API service and the website are deployed together from `render.yaml`.)
-2. After deploy, open the website URL Render gives you, for example:
+   The API service and the website are deployed together from `render.yaml`; a
+   push to `main` rebuilds the website with the current value.
+2. Open the live website:
    ```text
-   https://hangout-web.onrender.com
+   https://hangout-web-jvnn.onrender.com
    ```
 3. On iPhone, open that link in Safari, tap **Share**, then **Add to Home Screen**.
    Hangout opens full-screen with its own icon, just like an app.
@@ -181,8 +193,11 @@ Limitations of the website version:
 - Configure FCM/Android credentials with `eas credentials` for Android push.
 - Remote push does **not** work in Android Expo Go or in the iPhone website; the Android APK build does.
 - Notification taps deep link to `/activity/{activityId}` in the Android app.
-- Password recovery needs SMTP configured on Render. Without SMTP, production
-  never leaks the OTP; the `dev_code` response exists only in local development.
+- Passwordless email sign-in and password recovery both need SMTP configured on
+  Render. In the app, use **Sign in with an email code** on the Home tab: enter
+  your email, receive a six-digit code, and you are signed in — new emails
+  become accounts automatically. Codes expire in 15 minutes, can be resent once
+  per minute, and allow at most five attempts.
 - Optional: set `EXPO_PUSH_ACCESS_TOKEN` in Render for higher Expo Push rate limits.
 
 ---
@@ -193,7 +208,7 @@ Limitations of the website version:
 - [ ] `EXPO_PUBLIC_API_URL` set for the web build and in EAS for Android.
 - [ ] Android `apk` build installed and tested on a real phone.
 - [ ] Website opens over HTTPS on iPhone and "Add to Home Screen" works.
-- [ ] SMTP configured if password recovery is required.
+- [ ] SMTP configured on the Render API service for email OTP sign-in/password recovery.
 - [ ] FCM credentials configured if Android push notifications are required.
 - [ ] Ad link points to the APK (Android) and the website (iPhone).
 - [ ] Smoke test: sign-up, create hangout, chat, poll, album video, community

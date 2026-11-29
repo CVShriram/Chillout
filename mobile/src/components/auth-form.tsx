@@ -141,6 +141,18 @@ export default function AuthForm({ onSuccess }: Props) {
       )}
 
       <TouchableOpacity
+        onPress={() =>
+          router.push({
+            pathname: "/email-otp",
+            params: { email: email.trim() },
+          })
+        }
+        activeOpacity={0.8}
+      >
+        <Text style={styles.forgotText}>Sign in with an email code</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
         style={styles.switch}
         onPress={() => {
           setMode(isRegister ? "login" : "register");

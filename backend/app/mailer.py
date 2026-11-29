@@ -1,10 +1,10 @@
-"""Small SMTP helper for password-reset emails.
+"""Small SMTP helper for one-time codes sent by email.
 
 Only the Python standard library is used so deployments do not need another
 dependency. Configure SMTP_HOST / SMTP_FROM (and usually SMTP_USERNAME,
 SMTP_PASSWORD, SMTP_PORT) in the backend environment. When SMTP_HOST is unset,
-``send_password_reset_email`` returns False and the development API can expose
-a one-time code in its response instead.
+the send functions return False and the development API can expose a one-time
+code in its response instead.
 """
 
 import os
@@ -16,8 +16,8 @@ def email_is_configured() -> bool:
     return bool(os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip())
 
 
-def send_password_reset_email(to_email: str, code: str) -> bool:
-    """Send a short-lived password reset code. Returns False when unconfigured."""
+def _send_code_email(to_email: str, code: str, subject: str, intro: str) -> bool:
+    """Deliver a six-digit code using the configured SMTP server."""
 
     host = os.getenv("SMTP_HOST", "").strip()
     sender = os.getenv("SMTP_FROM", "").strip()
@@ -35,11 +35,11 @@ def send_password_reset_email(to_email: str, code: str) -> bool:
     )
 
     message = EmailMessage()
-    message["Subject"] = "Your Hangout password reset code"
+    message["Subject"] = subject
     message["From"] = sender
     message["To"] = to_email
     message.set_content(
-        "Use this code to reset your Hangout password:\n\n"
+        f"{intro}\n\n"
         f"    {code}\n\n"
         "It expires in 15 minutes. If you did not request this, ignore this email."
     )
@@ -65,3 +65,25 @@ def send_password_reset_email(to_email: str, code: str) -> bool:
                 pass
 
     return True
+
+
+def send_password_reset_email(to_email: str, code: str) -> bool:
+    """Send a short-lived password reset code. Returns False when unconfigured."""
+
+    return _send_code_email(
+        to_email,
+        code,
+        "Your Hangout password reset code",
+        "Use this code to reset your Hangout password:",
+    )
+
+
+def send_login_code_email(to_email: str, code: str) -> bool:
+    """Send a short-lived passwordless sign-in code."""
+
+    return _send_code_email(
+        to_email,
+        code,
+        "Your Hangout sign-in code",
+        "Use this code to sign in to Hangout:",
+    )

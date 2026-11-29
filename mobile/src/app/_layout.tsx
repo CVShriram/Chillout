@@ -18,6 +18,7 @@ export default function RootLayout() {
             <Stack.Screen name="community/[id]" />
             <Stack.Screen name="community/new" />
             <Stack.Screen name="forgot-password" />
+            <Stack.Screen name="email-otp" />
           </Stack>
         </ThemeProvider>
       </LocationProvider>

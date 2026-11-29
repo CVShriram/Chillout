@@ -10,7 +10,11 @@ import jwt
 
 from backend.app.config import is_development, jwt_secret
 from backend.app.database import get_db_connection
-from backend.app.mailer import email_is_configured, send_password_reset_email
+from backend.app.mailer import (
+    email_is_configured,
+    send_login_code_email,
+    send_password_reset_email,
+)
 
 
 router = APIRouter(
@@ -75,6 +79,16 @@ class ResetPasswordRequest(BaseModel):
     email: EmailStr
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     new_password: str = Field(min_length=6)
+
+
+class RequestOtpRequest(BaseModel):
+    email: EmailStr
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+
+
+class VerifyOtpRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
 class PushTokenRequest(BaseModel):
@@ -654,6 +668,200 @@ def reset_password(payload: ResetPasswordRequest):
         connection.commit()
 
         return {"message": "Password reset successfully"}
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# =========================
+# PASSWORDLESS EMAIL OTP LOGIN
+# =========================
+
+OTP_LOGIN_MESSAGE = "If that email can be used, a sign-in code has been sent."
+LOGIN_CODE_MINUTES = 15
+LOGIN_RESEND_SECONDS = 60
+LOGIN_MAX_ATTEMPTS = 5
+
+
+def _normalised_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def _name_from_email(email: str) -> str:
+    local = email.split("@", 1)[0]
+    name = local.replace(".", " ").replace("_", " ").replace("-", " ").strip()
+    return (name.title() or "Hangout User")[:100]
+
+
+@router.post("/request-otp")
+def request_login_otp(payload: RequestOtpRequest):
+    """Email a six-digit sign-in code.
+
+    New email addresses become accounts when the code is verified, so users can
+    sign up without choosing a password. Existing accounts keep their password
+    and simply receive a code for the same address.
+    """
+
+    email = _normalised_email(payload.email)
+    connection = get_db_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT id, otp_last_sent_at
+            FROM users
+            WHERE lower(email) = lower(%s)
+            """,
+            (email,),
+        )
+        row = cursor.fetchone()
+        now = datetime.now()
+
+        if row:
+            user_id, last_sent_at = row
+
+            if last_sent_at and (now - last_sent_at).total_seconds() < LOGIN_RESEND_SECONDS:
+                return {"message": OTP_LOGIN_MESSAGE}
+        else:
+            display_name = (
+                payload.name.strip()
+                if payload.name and payload.name.strip()
+                else _name_from_email(email)
+            )
+
+            cursor.execute(
+                """
+                INSERT INTO users (name, email, password_hash)
+                VALUES (%s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    display_name,
+                    email,
+                    password_hash.hash(secrets.token_urlsafe(32)),
+                ),
+            )
+            user_id = cursor.fetchone()[0]
+
+        code = f"{secrets.randbelow(1000000):06d}"
+
+        cursor.execute(
+            """
+            UPDATE users
+            SET otp_hash = %s,
+                otp_expires_at = %s,
+                otp_attempts = 0,
+                otp_last_sent_at = %s
+            WHERE id = %s
+            """,
+            (
+                password_hash.hash(code),
+                now + timedelta(minutes=LOGIN_CODE_MINUTES),
+                now,
+                user_id,
+            ),
+        )
+        connection.commit()
+
+        delivered = False
+
+        try:
+            delivered = send_login_code_email(email, code)
+        except Exception as exc:
+            print(f"Warning: sign-in email could not be sent: {exc}")
+
+        result = {"message": OTP_LOGIN_MESSAGE}
+
+        if (
+            not delivered
+            and is_development()
+            and not email_is_configured()
+        ):
+            result["dev_code"] = code
+
+        return result
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+@router.post("/verify-otp")
+def verify_login_otp(payload: VerifyOtpRequest):
+    """Exchange a valid sign-in code for an access token."""
+
+    email = _normalised_email(payload.email)
+    connection = get_db_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT id, name, email, otp_hash, otp_expires_at, otp_attempts
+            FROM users
+            WHERE lower(email) = lower(%s)
+            """,
+            (email,),
+        )
+        row = cursor.fetchone()
+        invalid = HTTPException(
+            status_code=400,
+            detail="Invalid or expired sign-in code"
+        )
+
+        if not row:
+            raise invalid
+
+        user_id, name, stored_email, stored_hash, expires_at, attempts = row
+        attempts = attempts or 0
+
+        if (
+            not stored_hash
+            or not expires_at
+            or expires_at < datetime.now()
+            or attempts >= LOGIN_MAX_ATTEMPTS
+        ):
+            raise invalid
+
+        if not password_hash.verify(payload.code, stored_hash):
+            cursor.execute(
+                """
+                UPDATE users
+                SET otp_attempts = otp_attempts + 1
+                WHERE id = %s
+                """,
+                (user_id,)
+            )
+            connection.commit()
+            raise invalid
+
+        cursor.execute(
+            """
+            UPDATE users
+            SET otp_hash = NULL,
+                otp_expires_at = NULL,
+                otp_attempts = 0,
+                otp_last_sent_at = NULL
+            WHERE id = %s
+            """,
+            (user_id,)
+        )
+        connection.commit()
+
+        access_token = create_access_token(user_id)
+
+        return {
+            "message": "Login successful",
+            "access_token": access_token,
+            "token_type": "bearer",
+            "user": {
+                "id": user_id,
+                "name": name,
+                "email": stored_email,
+            },
+        }
 
     finally:
         cursor.close()

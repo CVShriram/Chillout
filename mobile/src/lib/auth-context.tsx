@@ -36,6 +36,11 @@ type AuthContextValue = {
   initializing: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<void>;
+  requestLoginCode: (
+    email: string,
+    name?: string
+  ) => Promise<{ message: string; dev_code?: string }>;
+  signInWithOtp: (email: string, code: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
   updateProfile: (patch: {
@@ -157,6 +162,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [signIn]
   );
 
+  const requestLoginCode = useCallback(
+    async (email: string, name?: string) =>
+      apiFetch<{ message: string; dev_code?: string }>("/auth/request-otp", {
+        method: "POST",
+        auth: false,
+        body: { email, ...(name ? { name } : {}) },
+      }),
+    []
+  );
+
+  const signInWithOtp = useCallback(async (email: string, code: string) => {
+    const data = await apiFetch<LoginResponse>("/auth/verify-otp", {
+      method: "POST",
+      auth: false,
+      body: { email, code },
+    });
+
+    await setToken(data.access_token);
+    setTokenState(data.access_token);
+
+    const profile = await apiFetch<AuthUser>("/auth/me", {
+      token: data.access_token,
+    });
+
+    setUser(profile);
+  }, []);
+
   const updateProfile = useCallback(
     async (patch: { name?: string; bio?: string }) => {
       const result = await apiFetch<{ user: AuthUser }>("/auth/me", {
@@ -189,6 +221,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       initializing,
       signIn,
       signUp,
+      requestLoginCode,
+      signInWithOtp,
       signOut,
       refreshUser,
       updateProfile,
@@ -200,6 +234,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       initializing,
       signIn,
       signUp,
+      requestLoginCode,
+      signInWithOtp,
       signOut,
       refreshUser,
       updateProfile,
