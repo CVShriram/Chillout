@@ -184,8 +184,7 @@ export async function apiFetch<T>(
   } catch {
     throw new ApiError(
       0,
-      `Could not reach the server at ${API_BASE_URL}. ` +
-        "Make sure the backend is running and your phone is on the same Wi-Fi network."
+      `Could not reach the server (${API_BASE_URL}). The server may be waking up (wait 30-60s and try again) or your internet connection may be down.`
     );
   }
 

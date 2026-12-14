@@ -85,22 +85,16 @@ def health_check():
 
 @app.get("/db-test")
 def database_test():
-    connection = get_db_connection()
+    try:
+        connection = get_db_connection()
+    except Exception as exc:
+        return {"status": "error", "detail": "Could not connect to the database.", "type": type(exc).__name__}
 
     try:
         cursor = connection.cursor()
-
-        cursor.execute(
-            "SELECT current_database();"
-        )
-
+        cursor.execute("SELECT current_database();")
         database_name = cursor.fetchone()[0]
-
-        return {
-            "database": database_name,
-            "status": "connected"
-        }
-
+        return {"database": database_name, "status": "connected"}
     finally:
         cursor.close()
         connection.close()
