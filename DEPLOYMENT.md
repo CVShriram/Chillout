@@ -34,8 +34,9 @@ Both are on Render's free plan, so the first request after inactivity can take
 - `backend/.env.example`, `mobile/.env.example` — environment templates.
 - `backend/Procfile` — generic host fallback.
 
-Validation before deployment: 219 backend tests pass, TypeScript 0 errors,
-Expo doctor 20/20, iOS + web exports succeed.
+Validation before deployment: 274 backend checks across 13 test files pass,
+TypeScript 0 errors, Expo doctor 20/20, iOS + web exports succeed. See
+`TEST_REPORT.md` for the exact commands and results.
 
 ---
 
@@ -62,7 +63,7 @@ Expo doctor 20/20, iOS + web exports succeed.
 
    This applies `backend/schema.sql` (cleaned for hosted Postgres) and then all
    migrations: `001_activity_community.sql`, `002_communities.sql`,
-   `003_account_recovery_and_push.sql`.
+   `003_account_recovery_and_push.sql`, `004_safety_and_trust.sql`.
 
 ---
 
@@ -95,8 +96,11 @@ Notes:
 
 - The Render **Free** plan sleeps after inactivity, so the first request after a
   quiet period can take ~30–60 seconds. Upgrade to Starter if that is annoying for users.
-- `ALLOWED_ORIGINS=*` is safe here because the clients are native apps; browsers
-  are not the intended client.
+- `ALLOWED_ORIGINS=*` is safe here because the API uses Bearer tokens, not
+  cookies; the website also calls it from a different origin.
+- `ALLOWED_EMAIL_DOMAINS=gmail.com,googlemail.com` is set in `render.yaml`. New
+  accounts must use a real Gmail/Googlemail inbox so the six-digit code proves
+  ownership. Local tests override this to `example.com`.
 - Uploaded album images/videos go to `backend/uploads/` on Render's local disk.
   That works for testing but is not durable across deploys. Move to object storage
   before relying on albums long-term.
@@ -105,6 +109,9 @@ Notes:
   optionally `SMTP_USE_SSL=true` for port 465) in the Render API service's
   Environment tab, then redeploy. Without these, production never leaks codes;
   the `dev_code` response exists only in local development.
+- `004_safety_and_trust.sql` adds the 18+/terms fields, email verification,
+  account status, reports, and the NULL-safe duplicate-report index. Render runs
+  it automatically on deploy via `python backend/migrate.py`.
 
 ---
 
@@ -202,7 +209,33 @@ Limitations of the website version:
 
 ---
 
-## 7. Launch checklist
+## 7. Safety, age gating, and moderation
+
+- New accounts must confirm a date of birth (18+) and accept the Terms, Safety
+  Rules, and Community Guidelines before verification. This is **self-declared**,
+  not government ID verification.
+- New sign-ups are limited to Gmail/Googlemail addresses and verified by a
+  six-digit code sent to that inbox. Fake/unowned addresses cannot complete
+  sign-in.
+- Reports can only be filed against someone you shared a hangout with. Each
+  reporter can report a given user only once per hangout. A repeat reporter
+  cannot ban someone alone: thresholds count **unique reporters**.
+- `user_reports` is visible in full to the reported user at `/reports/mine`, and
+  as a reason/count summary at `/reports/user/{id}` only to people who shared a
+  hangout with them.
+- 3 unique reports suspend an account; 5 ban it. Restricted users keep their
+  session so they can read their status and reports, but cannot create hangouts
+  or use normal authenticated actions. Push tokens are removed when restricted.
+- Hangout creation and location updates reject private premises (homes, flats,
+  apartments, hostels, rentals, "my place", etc.). The check is keyword/phrase
+  based on the location name, so it is a safety guardrail, not a guarantee.
+- The UI shows dating-app-style disclaimers: adults only, meet in public,
+  never enter anyone's private home, no background checks, and contact local
+  emergency services in an emergency.
+
+---
+
+## 8. Launch checklist
 
 - [ ] GitHub repo created and both Render services deployed; `/health` and `/db-test` OK.
 - [ ] `EXPO_PUBLIC_API_URL` set for the web build and in EAS for Android.

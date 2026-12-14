@@ -67,11 +67,16 @@ def main():
     auth_routes.send_password_reset_email = fake_send
 
     try:
+        os.environ.setdefault("ALLOWED_EMAIL_DOMAINS", "example.com")
         registered = client.post(
             "/auth/register",
-            json={"name": "Reset User", "email": EMAIL, "password": PASSWORD},
+            json={"name": "Reset User", "email": EMAIL, "password": PASSWORD, "date_of_birth": "1990-01-01", "terms_accepted": True},
         )
         check("user registered", registered.status_code == 200, registered.text)
+        dev_code = registered.json().get("dev_code")
+        if dev_code:
+            v = client.post('/auth/verify-otp', json={"email": EMAIL, "code": dev_code, "date_of_birth": "1990-01-01", "terms_accepted": True})
+            check("registration verified", v.status_code == 200, v.text)
 
         requested = client.post("/auth/forgot-password", json={"email": EMAIL})
         check("reset code requested", requested.status_code == 200, requested.text)

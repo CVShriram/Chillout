@@ -10,6 +10,7 @@ from backend.app.routes.activities import router as activities_router
 from backend.app.routes.community import router as community_router
 from backend.app.routes.communities import router as communities_router
 from backend.app.routes.media import router as media_router
+from backend.app.routes.reports import router as reports_router
 from backend.app.storage import MEDIA_ROOT
 
 
@@ -41,6 +42,7 @@ app.include_router(activities_router)
 app.include_router(community_router)
 app.include_router(communities_router)
 app.include_router(media_router)
+app.include_router(reports_router)
 
 
 # =========================

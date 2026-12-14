@@ -2,8 +2,13 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -36,7 +41,7 @@ const MEMBER_TABS: { key: TabKey; label: string }[] = [
 export default function ActivityDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
 
   const activityId = Number(id);
 
@@ -45,6 +50,11 @@ export default function ActivityDetailsScreen() {
   const [isCreator, setIsCreator] = useState(false);
   const [membership, setMembership] = useState<Membership>("loading");
   const [activeTab, setActiveTab] = useState<TabKey>("chat");
+  const [reportTarget, setReportTarget] = useState<{ id: number; name: string } | null>(null);
+  const [reportReason, setReportReason] = useState("unsafe");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportSummaries, setReportSummaries] = useState<Record<number, any>>({});
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -80,6 +90,37 @@ export default function ActivityDetailsScreen() {
       setMembership("guest");
     }
   }, [activityId, token]);
+
+  const loadReportSummaries = useCallback(async () => {
+    if (!token || !members?.length) {
+      return;
+    }
+
+    const entries = await Promise.all(
+      members
+        .filter((member) => member.id !== user?.id)
+        .map(async (member) => {
+          try {
+            const data = await apiFetch<any>(`/reports/user/${member.id}`);
+            return [member.id, data] as const;
+          } catch {
+            return null;
+          }
+        })
+    );
+
+    const next: Record<number, any> = {};
+    for (const entry of entries) {
+      if (entry) next[entry[0]] = entry[1];
+    }
+    setReportSummaries(next);
+  }, [token, members, user?.id]);
+
+  useEffect(() => {
+    if (membership === "member") {
+      void loadReportSummaries();
+    }
+  }, [membership, loadReportSummaries]);
 
   const load = useCallback(async () => {
     if (!activityId) {
@@ -230,7 +271,33 @@ export default function ActivityDetailsScreen() {
     setScheduleEditing(true);
   }
 
-  async function saveSchedule() {
+  async function submitReport(): Promise<void> {
+    if (!token || !reportTarget) return;
+    try {
+      setReportSubmitting(true);
+      const res = await apiFetch<{ message: string }>("/reports/", {
+        method: "POST",
+        token,
+        body: {
+          reported_user_id: reportTarget.id,
+          reason: reportReason,
+          details: reportDetails.trim() || undefined,
+          activity_id: activityId,
+        },
+      });
+      Alert.alert("Report submitted", res.message || "Thank you. Reports are reviewed and can lead to suspension/ban.");
+      setReportTarget(null);
+      setReportDetails("");
+      setReportReason("unsafe");
+      await loadMembers();
+    } catch (err) {
+      Alert.alert("Could not submit report", err instanceof Error ? err.message : "Please try again.");
+    } finally {
+      setReportSubmitting(false);
+    }
+  }
+
+    async function saveSchedule() {
     if (!activity || !scheduleDraft || savingSchedule) {
       return;
     }
@@ -395,6 +462,9 @@ export default function ActivityDetailsScreen() {
             joining={joining}
             requested={requested}
             onJoin={join}
+            onReportMember={(m) => setReportTarget({id: m.id, name: m.name})}
+            reportSummaries={reportSummaries}
+            currentUserId={user?.id ?? null}
           />
         ) : activeTab === "chat" ? (
           <ChatPanel activityId={activity.id} />
@@ -424,9 +494,40 @@ export default function ActivityDetailsScreen() {
             savingSchedule={savingSchedule}
             onLeaveHangout={confirmLeaveHangout}
             leaving={leaving}
+            onReportMember={(m) => setReportTarget({ id: m.id, name: m.name })}
+            reportSummaries={reportSummaries}
+            currentUserId={user?.id ?? null}
           />
         )}
       </View>
+      <Modal visible={!!reportTarget} transparent animationType="slide" onRequestClose={() => setReportTarget(null)}>
+        <View style={{ flex:1, backgroundColor:"rgba(0,0,0,0.35)", justifyContent:"flex-end" }}>
+          <View style={{ backgroundColor:"#fff", padding:20, borderTopLeftRadius:20, borderTopRightRadius:20, maxHeight:"88%" }}>
+          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <Text style={{ fontSize:18, fontWeight:"800", color:"#101828", marginBottom:6 }}>Report {reportTarget?.name}</Text>
+            <Text style={{ color:"#667085", marginBottom:12, lineHeight:20 }}>Reports are visible on the reported account and to people who shared a hangout. After 3 reports an account may be suspended; after 5 it may be banned.</Text>
+            {[
+              ["harassment","Harassment/bullying"],["unsafe","Unsafe behaviour"],["inappropriate","Inappropriate/sexual content"],
+              ["spam","Spam/scam"],["fake_profile","Fake profile"],["underage","Appears under 18"],["threats","Threats/violence"],["other","Other"]
+            ].map(([v,l]) => (
+              <TouchableOpacity key={v} onPress={() => setReportReason(v)} style={{ paddingVertical:10, flexDirection:"row", alignItems:"center" }}>
+                <View style={{ width:18,height:18,borderRadius:9,borderWidth:2,borderColor:"#1F6F78", marginRight:10, backgroundColor: reportReason===v?"#1F6F78":"#fff" }} />
+                <Text style={{ color:"#344054" }}>{l}</Text>
+              </TouchableOpacity>
+            ))}
+            <TextInput placeholder="Details (optional)" value={reportDetails} onChangeText={setReportDetails} style={{ borderWidth:1,borderColor:"#DCE3EA",borderRadius:12,padding:12,marginTop:8,minHeight:70,textAlignVertical:"top" }} multiline />
+            <TouchableOpacity onPress={submitReport} disabled={reportSubmitting} style={{ backgroundColor:"#D92D20", padding:14, borderRadius:12, alignItems:"center", marginTop:14 }}>
+              <Text style={{ color:"#fff", fontWeight:"700" }}>{reportSubmitting ? "Submitting..." : "Submit report"}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setReportTarget(null)} style={{ padding:14, alignItems:"center" }}>
+              <Text style={{ color:"#667085", fontWeight:"600" }}>Cancel</Text>
+            </TouchableOpacity>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

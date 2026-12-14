@@ -48,12 +48,18 @@ def check(name, condition, detail=""):
 
 
 def register(name, email):
+    os.environ.setdefault("ALLOWED_EMAIL_DOMAINS", "example.com")
     response = client.post(
         "/auth/register",
-        json={"name": name, "email": email, "password": PASSWORD},
+        json={"name": name, "email": email, "password": PASSWORD, "date_of_birth": "1990-01-01", "terms_accepted": True},
     )
     assert response.status_code == 200, response.text
-    return response.json()["user"]["id"]
+    data = response.json()
+    if data.get("requires_verification"):
+        code = data.get("dev_code")
+        v = client.post("/auth/verify-otp", json={"email": email, "code": code, "date_of_birth": "1990-01-01", "terms_accepted": True})
+        assert v.status_code == 200, v.text
+    return data["user"]["id"]
 
 
 def login(email):

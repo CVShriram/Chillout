@@ -33,6 +33,9 @@ type InfoPanelProps = {
   savingSchedule?: boolean;
   onLeaveHangout?: () => void;
   leaving?: boolean;
+  onReportMember?: (member: HangoutMember) => void;
+  reportSummaries?: Record<number, { report_count: number; account_status: string; reasons: { label: string; count: number }[] }>;
+  currentUserId?: number | null;
 };
 
 function emojiForActivity(type: string) {
@@ -98,6 +101,9 @@ export function InfoPanel({
   savingSchedule = false,
   onLeaveHangout,
   leaving = false,
+  onReportMember,
+  reportSummaries,
+  currentUserId,
 }: InfoPanelProps) {
   const full = activity.member_count >= activity.max_members;
   const when = formatDate(activity.start_time);
@@ -199,7 +205,14 @@ export function InfoPanel({
                     </Text>
                   </View>
 
-                  <Text style={styles.memberName}>{member.name}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.memberName}>{member.name}</Text>
+                    {reportSummaries?.[member.id]?.report_count ? (
+                      <Text style={styles.reportBadge}>
+                        • {reportSummaries[member.id].report_count} report(s) • {reportSummaries[member.id].reasons?.slice(0,2).map((r:any)=>r.label).join(", ")}
+                      </Text>
+                    ) : null}
+                  </View>
 
                   {member.is_creator ? (
                     <View style={styles.hostBadge}>
@@ -217,6 +230,11 @@ export function InfoPanel({
                       ) : (
                         <Text style={styles.removeButtonText}>Remove</Text>
                       )}
+                    </TouchableOpacity>
+                  ) : null}
+                  {currentUserId && member.id !== currentUserId && onReportMember ? (
+                    <TouchableOpacity style={styles.reportButton} onPress={() => onReportMember(member)}>
+                      <Text style={styles.reportButtonText}>Report</Text>
                     </TouchableOpacity>
                   ) : null}
                 </View>
@@ -743,4 +761,16 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingHorizontal: 20,
   },
+
+  reportButton: {
+    backgroundColor: "#FEF3F2",
+    borderWidth: 1,
+    borderColor: "#FECDCA",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginLeft: 8,
+  },
+  reportButtonText: { color: "#D92D20", fontSize: 12, fontWeight: "700" },
+  reportBadge: { color: "#B54708", fontSize: 11, marginTop: 4, lineHeight: 16 },
 });

@@ -27,6 +27,9 @@ services:
       # calls this API from a different origin using Bearer tokens (no cookies).
       - key: ALLOWED_ORIGINS
         value: "*"
+      # Real-account gate for new sign-ups. Dev/test override this locally.
+      - key: ALLOWED_EMAIL_DOMAINS
+        value: gmail.com,googlemail.com
 
   # iPhone release: HTTPS website/PWA. Users can add it to the Home Screen.
   - type: web

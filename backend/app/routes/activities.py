@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 from typing import Optional
 from datetime import datetime, timezone
+import re
 
 from backend.app.database import get_db_connection
 from backend.app.routes.auth import get_current_user
@@ -50,6 +51,47 @@ class ActivityScheduleUpdate(BaseModel):
 
 
 # =========================
+# SAFETY: PUBLIC VENUES ONLY
+# =========================
+
+_PRIVATE_TOKEN_BLOCKLIST = {
+    "apartment", "apt", "airbnb", "bungalow", "condo", "dorm", "dormitory",
+    "flat", "hostel", "household", "private", "residence", "residency",
+    "residential", "townhouse", "villa",
+}
+
+_PRIVATE_PHRASE_BLOCKLIST = {
+    " my home", " our home", " his home", " her home", " their home",
+    " at home", " home address", " private home", " family home",
+    " friend s home", " friend s house", " my house", " our house",
+    " his house", " her house", " their house", " house party",
+    " my place", " your place", " his place", " her place", " their place",
+    " friend s place", " private place", " private property",
+    " private residence", " private premises", " living room", " backyard",
+    " back yard", " hostel room", " dorm room",
+}
+
+
+def _reject_private_premises(location_name: Optional[str]) -> None:
+    """Block home/residence hangouts; only public venues are allowed."""
+    if not location_name:
+        return
+    normalised = re.sub(r"[^a-z0-9]+", " ", location_name.lower()).strip()
+    tokens = set(normalised.split())
+    if tokens & _PRIVATE_TOKEN_BLOCKLIST:
+        raise HTTPException(
+            status_code=400,
+            detail="For safety, hangouts cannot be created at private homes or residences. Pick a public place (cafe, park, mall, venue).",
+        )
+    padded = f" {normalised} "
+    if any(phrase in padded for phrase in _PRIVATE_PHRASE_BLOCKLIST):
+        raise HTTPException(
+            status_code=400,
+            detail="For safety, hangouts cannot be created at private homes or residences. Pick a public place (cafe, park, mall, venue).",
+        )
+
+
+# =========================
 # CREATE ACTIVITY
 # =========================
 
@@ -63,21 +105,20 @@ def create_activity(
     try:
         cursor = connection.cursor()
 
-        # Check that creator exists
+        # Check that creator exists and is eligible
         cursor.execute(
             """
-            SELECT id
+            SELECT id, COALESCE(email_verified,false), date_of_birth
             FROM users
             WHERE id = %s
             """,
             (user_id,)
         )
-
-        if not cursor.fetchone():
-            raise HTTPException(
-                status_code=404,
-                detail="User not found"
-            )
+        creator = cursor.fetchone()
+        if not creator:
+            raise HTTPException(status_code=404, detail="User not found")
+        if not creator[1] or creator[2] is None:
+            raise HTTPException(status_code=403, detail="Verify your email and confirm you are 18+ before creating a hangout.")
 
         # Determine whether location is finalized
         location_finalized = (
@@ -85,6 +126,9 @@ def create_activity(
             and activity.longitude is not None
             and activity.location_name is not None
         )
+
+        # Safety: block private-premises hangouts even before the location is finalized.
+        _reject_private_premises(activity.location_name)
 
         # A hangout with no decided time yet is "planning".
         # Commas are stripped because the feed filters accept a
@@ -1269,6 +1313,8 @@ def update_activity_location(
                 status_code=403,
                 detail="Only the activity creator can update the location"
             )
+
+        _reject_private_premises(location.location_name)
 
         cursor.execute(
             """

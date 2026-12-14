@@ -118,24 +118,31 @@ def main():
     auth_routes.send_login_code_email = fake_send
 
     try:
+        os.environ.setdefault("ALLOWED_EMAIL_DOMAINS", "example.com")
         registered = client.post(
             "/auth/register",
             json={
                 "name": "OTP Existing User",
                 "email": EXISTING_EMAIL,
                 "password": PASSWORD,
+                "date_of_birth": "1990-01-01",
+                "terms_accepted": True,
             },
         )
         check("existing account registered", registered.status_code == 200, registered.text)
+        reg_code = registered.json().get("dev_code")
+        check("register returns verification code", bool(reg_code), registered.text)
+        verified_reg = client.post('/auth/verify-otp', json={"email": EXISTING_EMAIL, "code": reg_code, "date_of_birth": "1990-01-01", "terms_accepted": True})
+        check("registered account verified", verified_reg.status_code == 200, verified_reg.text)
 
         # A brand-new email can request a code and becomes an account on verify.
         requested = client.post(
             "/auth/request-otp",
-            json={"email": NEW_EMAIL, "name": "New OTP User"},
+            json={"email": NEW_EMAIL, "name": "New OTP User", "date_of_birth": "1990-01-01", "terms_accepted": True},
         )
         check("new email requests code", requested.status_code == 200, requested.text)
         check("dev code returned without SMTP", bool(requested.json().get("dev_code")))
-        check("email sender was called", len(SENT_CODES) == 1, str(SENT_CODES))
+        check("email sender was called", len(SENT_CODES) == 2, str(SENT_CODES))
         code = requested.json().get("dev_code", "")
         check("code is six digits", code.isdigit() and len(code) == 6, code)
 
@@ -147,7 +154,7 @@ def main():
 
         verified = client.post(
             "/auth/verify-otp",
-            json={"email": NEW_EMAIL, "code": code},
+            json={"email": NEW_EMAIL, "code": code, "date_of_birth": "1990-01-01", "terms_accepted": True},
         )
         check("valid code signs in", verified.status_code == 200, verified.text)
         token = verified.json().get("access_token", "")
@@ -195,7 +202,7 @@ def main():
         check("resend is throttled", throttled.status_code == 200, throttled.text)
         check(
             "throttled request sends no email",
-            len(SENT_CODES) == 2,
+            len(SENT_CODES) == 3,
             str(SENT_CODES),
         )
         check("throttled request hides code", "dev_code" not in throttled.json())

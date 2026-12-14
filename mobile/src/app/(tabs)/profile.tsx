@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -15,7 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 
 import AuthForm from "@/components/auth-form";
-import { ApiError } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 
 export default function ProfileScreen() {
@@ -33,6 +33,8 @@ export default function ProfileScreen() {
   const [name, setName] = useState("");
   const [bio, setBio] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [reportSummary, setReportSummary] = useState<any>(null);
+  const [loadingReports, setLoadingReports] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -126,6 +128,23 @@ export default function ProfileScreen() {
     }
   }
 
+  const loadMyReports = useCallback(async () => {
+    if (!token) return;
+    try {
+      setLoadingReports(true);
+      const data = await apiFetch<any>("/reports/mine", { token });
+      setReportSummary(data);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingReports(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (token) void loadMyReports();
+  }, [token, loadMyReports]);
+
   function handleSignOut() {
     Alert.alert("Sign out", "Are you sure you want to sign out?", [
       { text: "Cancel", style: "cancel" },
@@ -182,6 +201,34 @@ export default function ProfileScreen() {
           <Text style={styles.name}>{user.name}</Text>
           <Text style={styles.email}>{user.email}</Text>
         </View>
+
+        {user.account_status && user.account_status !== "active" ? (
+          <View style={styles.restrictedBanner}>
+            <Text style={styles.restrictedTitle}>
+              Account {String(user.account_status).toUpperCase()}
+            </Text>
+            <Text style={styles.helperText}>
+              {user.suspension_reason ||
+                "This account is restricted after safety reports. You can still read your reports here."}
+            </Text>
+          </View>
+        ) : null}
+
+        {user.requires_age_consent ? (
+          <TouchableOpacity
+            style={styles.consentButton}
+            onPress={() =>
+              router.push({
+                pathname: "/email-otp",
+                params: { email: user.email, name: user.name, mode: "verify" },
+              } as never)
+            }
+          >
+            <Text style={styles.consentButtonText}>
+              Confirm you are 18+ and accept the Safety Rules
+            </Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* PROFILE */}
         <Text style={styles.sectionTitle}>Profile</Text>
@@ -274,6 +321,31 @@ export default function ProfileScreen() {
               <Text style={styles.primaryButtonText}>Update Password</Text>
             )}
           </TouchableOpacity>
+        </View>
+
+        {/* SAFETY & REPORTS */}
+        <Text style={styles.sectionTitle}>Safety & Reports</Text>
+        <View style={styles.card}>
+          <Text style={styles.label}>Meet safely</Text>
+          <Text style={styles.helperText}>Adults (18+) only. Meet in public places. Do not enter anyone's private home/residence and do not invite strangers to yours. Private-premises hangouts are not allowed.</Text>
+          {loadingReports ? <ActivityIndicator color="#1F6F78" /> : null}
+          {reportSummary ? (
+            <View style={{ marginTop: 10 }}>
+              <Text style={[styles.label, { color: reportSummary.account_status === "active" ? "#027A48" : "#D92D20" }]}>
+                {String(reportSummary.account_status || "active").toUpperCase()} • {reportSummary.report_count || 0} report(s)
+              </Text>
+              {reportSummary.suspension_reason ? <Text style={styles.helperText}>{reportSummary.suspension_reason}</Text> : null}
+              <Text style={styles.helperText}>3 reports may suspend an account. 5 reports may ban it. Reports are reviewed for safety.</Text>
+              {(reportSummary.reports || []).slice(0,5).map((r:any) => (
+                <View key={r.id} style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: "#EAECF0" }}>
+                  <Text style={{ color: "#101828", fontWeight: "600" }}>{r.reason_label || r.reason}</Text>
+                  {r.details ? <Text style={styles.helperText}>{r.details}</Text> : null}
+                  {r.activity_title ? <Text style={styles.helperText}>Hangout: {r.activity_title}</Text> : null}
+                </View>
+              ))}
+              {!reportSummary.reports?.length ? <Text style={styles.helperText}>No reports on your account.</Text> : null}
+            </View>
+          ) : null}
         </View>
 
         {/* SIGN OUT */}
@@ -452,5 +524,37 @@ const styles = StyleSheet.create({
     letterSpacing: 1.4,
     textAlign: "center",
     marginTop: 22,
+  },
+  helperText: {
+    color: "#667085",
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 4,
+  },
+  restrictedBanner: {
+    backgroundColor: "#FEF3F2",
+    borderWidth: 1,
+    borderColor: "#FECDCA",
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+  },
+  restrictedTitle: {
+    color: "#B42318",
+    fontWeight: "800",
+    fontSize: 14,
+  },
+  consentButton: {
+    backgroundColor: "#FFF8F1",
+    borderWidth: 1,
+    borderColor: "#FEDF89",
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+  },
+  consentButtonText: {
+    color: "#B54708",
+    fontWeight: "700",
+    fontSize: 13,
   },
 });

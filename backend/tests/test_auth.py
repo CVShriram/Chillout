@@ -31,6 +31,7 @@ EMAIL = f"auth_test_{RUN_ID}@example.com"
 NAME = "Auth Test User"
 PASSWORD = "originalpass123"
 NEW_PASSWORD = "updatedpass456"
+DOB = "1990-01-01"
 
 PASSED = []
 FAILED = []
@@ -64,28 +65,47 @@ def cleanup():
 def main():
     print("\n=== Auth / account management tests ===\n")
 
-    # Register
+    os.environ["ALLOWED_EMAIL_DOMAINS"] = "example.com"
+    # Register (requires 18+ + terms; email verification via OTP)
     register = client.post(
         "/auth/register",
-        json={"name": NAME, "email": EMAIL, "password": PASSWORD},
+        json={"name": NAME, "email": EMAIL, "password": PASSWORD, "date_of_birth": DOB, "terms_accepted": True},
     )
     check("register succeeds", register.status_code == 200, register.text)
+    check("register requires verification", register.json().get("requires_verification") is True, register.text)
+    dev_code = register.json().get("dev_code")
+    check("register returns dev code in dev mode", bool(dev_code), register.text)
 
-    # Duplicate registration blocked
+    # Duplicate registration blocked after verification
+    verified = client.post("/auth/verify-otp", json={"email": EMAIL, "code": dev_code, "date_of_birth": DOB, "terms_accepted": True})
+    check("verify succeeds", verified.status_code == 200, verified.text)
+    token = verified.json()["access_token"]
     duplicate = client.post(
         "/auth/register",
-        json={"name": NAME, "email": EMAIL, "password": PASSWORD},
+        json={"name": NAME, "email": EMAIL, "password": PASSWORD, "date_of_birth": DOB, "terms_accepted": True},
     )
     check("duplicate email blocked", duplicate.status_code == 400, duplicate.text)
 
     # Short password rejected by validation
     short = client.post(
         "/auth/register",
-        json={"name": NAME, "email": f"short_{EMAIL}", "password": "123"},
+        json={"name": NAME, "email": f"short_{EMAIL}", "password": "123", "date_of_birth": DOB, "terms_accepted": True},
     )
     check("short password rejected", short.status_code == 422, short.text)
 
-    # Login
+    underage = client.post(
+        "/auth/register",
+        json={"name": NAME, "email": f"kid_{EMAIL}", "password": PASSWORD, "date_of_birth": "2015-01-01", "terms_accepted": True},
+    )
+    check("underage blocked", underage.status_code == 403, underage.text)
+
+    no_terms = client.post(
+        "/auth/register",
+        json={"name": NAME, "email": f"noterms_{EMAIL}", "password": PASSWORD, "date_of_birth": DOB, "terms_accepted": False},
+    )
+    check("terms required", no_terms.status_code == 400, no_terms.text)
+
+    # Login (password login allowed after email verified)
     login = client.post(
         "/auth/login",
         json={"email": EMAIL, "password": PASSWORD},

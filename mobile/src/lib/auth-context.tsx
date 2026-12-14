@@ -8,6 +8,7 @@ import React, {
 } from "react";
 
 import {
+  ApiError,
   apiFetch,
   clearToken,
   getToken,
@@ -20,12 +21,17 @@ export type AuthUser = {
   name: string;
   email: string;
   bio: string | null;
+  account_status?: "active" | "suspended" | "banned";
+  suspension_reason?: string | null;
+  requires_age_consent?: boolean;
 };
 
 type LoginResponse = {
   access_token: string;
   user: { id: number; name: string; email: string };
 };
+
+export type OtpRequestResult = { message: string; dev_code?: string; requires_verification?: boolean };
 
 type AuthContextValue = {
   /** Bearer token, or null when signed out. */
@@ -35,12 +41,14 @@ type AuthContextValue = {
   /** True while restoring a persisted session on cold start. */
   initializing: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (name: string, email: string, password: string) => Promise<void>;
   requestLoginCode: (
     email: string,
-    name?: string
-  ) => Promise<{ message: string; dev_code?: string }>;
-  signInWithOtp: (email: string, code: string) => Promise<void>;
+    name?: string,
+    dateOfBirth?: string,
+    termsAccepted?: boolean
+  ) => Promise<OtpRequestResult>;
+  signInWithOtp: (email: string, code: string, dateOfBirth?: string, termsAccepted?: boolean) => Promise<void>;
+  signUp: (name: string, email: string, password: string, dateOfBirth: string, termsAccepted: boolean) => Promise<OtpRequestResult>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
   updateProfile: (patch: {
@@ -101,13 +109,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (active) {
           setUser(profile);
         }
-      } catch {
-        // Invalid/expired stored token: drop it silently.
-        await clearToken();
-
-        if (active) {
-          setTokenState(null);
-          setUser(null);
+      } catch (err) {
+        // Keep restricted accounts signed in so they can read their status/reports.
+        if (err instanceof ApiError && err.status === 403) {
+          if (active) setUser(null);
+        } else {
+          await clearToken();
+          if (active) {
+            setTokenState(null);
+            setUser(null);
+          }
         }
       } finally {
         if (active) {
@@ -150,33 +161,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signUp = useCallback(
-    async (name: string, email: string, password: string) => {
-      await apiFetch("/auth/register", {
+    async (name: string, email: string, password: string, dateOfBirth: string, termsAccepted: boolean) => {
+      return apiFetch<OtpRequestResult>("/auth/register", {
         method: "POST",
         auth: false,
-        body: { name, email, password },
+        body: { name, email, password, date_of_birth: dateOfBirth, terms_accepted: termsAccepted },
       });
-
-      await signIn(email, password);
     },
-    [signIn]
+    []
   );
 
   const requestLoginCode = useCallback(
-    async (email: string, name?: string) =>
-      apiFetch<{ message: string; dev_code?: string }>("/auth/request-otp", {
+    async (email: string, name?: string, dateOfBirth?: string, termsAccepted?: boolean) =>
+      apiFetch<OtpRequestResult>("/auth/request-otp", {
         method: "POST",
         auth: false,
-        body: { email, ...(name ? { name } : {}) },
+        body: {
+          email,
+          ...(name ? { name } : {}),
+          ...(dateOfBirth ? { date_of_birth: dateOfBirth } : {}),
+          ...(termsAccepted ? { terms_accepted: true } : {}),
+        },
       }),
     []
   );
 
-  const signInWithOtp = useCallback(async (email: string, code: string) => {
+  const signInWithOtp = useCallback(async (email: string, code: string, dateOfBirth?: string, termsAccepted?: boolean) => {
     const data = await apiFetch<LoginResponse>("/auth/verify-otp", {
       method: "POST",
       auth: false,
-      body: { email, code },
+      body: {
+        email,
+        code,
+        ...(dateOfBirth ? { date_of_birth: dateOfBirth } : {}),
+        ...(termsAccepted ? { terms_accepted: true } : {}),
+      },
     });
 
     await setToken(data.access_token);
