@@ -1,22 +1,115 @@
-"""Small SMTP helper for one-time codes sent by email.
+"""Email helper for one-time codes.
 
-Only the Python standard library is used so deployments do not need another
-dependency. Configure SMTP_HOST / SMTP_FROM (and usually SMTP_USERNAME,
-SMTP_PASSWORD, SMTP_PORT) in the backend environment. When SMTP_HOST is unset,
-the send functions return False and the development API can expose a one-time
-code in its response instead.
+Supports HTTPS email APIs (recommended on hosts that block SMTP ports) and SMTP.
+Configure one of:
+- BREVO_API_KEY (+ optional EMAIL_FROM / SMTP_FROM / SMTP_USERNAME as sender)
+- RESEND_API_KEY (+ optional EMAIL_FROM / SMTP_FROM)
+- SMTP_HOST / SMTP_FROM / SMTP_USERNAME / SMTP_PASSWORD / SMTP_PORT
+
+When no provider is configured, send functions return False and local development
+may expose a one-time dev_code instead.
 """
 
+import json
 import os
 import smtplib
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 
 
+def _from_address() -> str:
+    return os.getenv("EMAIL_FROM", "").strip() or os.getenv("SMTP_FROM", "").strip()
+
+
+def _from_name() -> str:
+    return os.getenv("EMAIL_FROM_NAME", "Chillout").strip() or "Chillout"
+
+
 def email_is_configured() -> bool:
+    if os.getenv("BREVO_API_KEY", "").strip():
+        return bool(_from_address())
+    if os.getenv("RESEND_API_KEY", "").strip():
+        return bool(_from_address())
     return bool(os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip())
 
 
-def _send_code_email(to_email: str, code: str, subject: str, intro: str) -> bool:
+def _post_json(url: str, payload: dict, headers: dict) -> None:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            if 200 <= resp.status < 300:
+                return
+            detail = resp.read().decode("utf-8", errors="ignore")[:300]
+            raise RuntimeError(f"Email API failed ({resp.status}): {detail}")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"Email API failed ({exc.code}): {detail}") from exc
+
+
+def _send_via_brevo(to_email: str, code: str, subject: str, intro: str) -> bool:
+    api_key = os.getenv("BREVO_API_KEY", "").strip()
+    sender = _from_address()
+    if not api_key or not sender:
+        return False
+    body = (
+        f"{intro}\n\n"
+        f"    {code}\n\n"
+        "It expires in 15 minutes. If you did not request this, ignore this email."
+    )
+    payload = {
+        "sender": {"name": _from_name(), "email": sender},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "textContent": body,
+    }
+    _post_json(
+        "https://api.brevo.com/v3/smtp/email",
+        payload,
+        {
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    return True
+
+
+def _send_via_resend(to_email: str, code: str, subject: str, intro: str) -> bool:
+    api_key = os.getenv("RESEND_API_KEY", "").strip()
+    sender = _from_address()
+    if not api_key or not sender:
+        return False
+
+    body = (
+        f"{intro}\n\n"
+        f"    {code}\n\n"
+        "It expires in 15 minutes. If you did not request this, ignore this email."
+    )
+    payload = {
+        "from": f"{_from_name()} <{sender}>",
+        "to": [to_email],
+        "subject": subject,
+        "text": body,
+    }
+    _post_json(
+        "https://api.resend.com/emails",
+        payload,
+        {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    return True
+
+
+def _send_via_smtp(to_email: str, code: str, subject: str, intro: str) -> bool:
     """Deliver a six-digit code using the configured SMTP server."""
 
     host = os.getenv("SMTP_HOST", "").strip()
@@ -76,6 +169,15 @@ def _send_code_email(to_email: str, code: str, subject: str, intro: str) -> bool
     if last_error is not None:
         raise last_error
     return True
+
+
+def _send_code_email(to_email: str, code: str, subject: str, intro: str) -> bool:
+    # Prefer HTTPS providers (works on Render free where SMTP ports may be blocked).
+    if os.getenv("BREVO_API_KEY", "").strip():
+        return _send_via_brevo(to_email, code, subject, intro)
+    if os.getenv("RESEND_API_KEY", "").strip():
+        return _send_via_resend(to_email, code, subject, intro)
+    return _send_via_smtp(to_email, code, subject, intro)
 
 
 def send_password_reset_email(to_email: str, code: str) -> bool:
