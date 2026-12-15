@@ -957,14 +957,17 @@ const styles = StyleSheet.create({
 
   typeOption: {
     width: "48%",
+    minWidth: 140,
     minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: 14,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
     borderColor: "#E3E0DB",
+    flexGrow: 1,
   },
 
   selectedTypeOption: {
@@ -1016,15 +1019,20 @@ const styles = StyleSheet.create({
 
   filterActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
     marginTop: 16,
   },
 
   clearButton: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 110,
+    minHeight: 48,
     paddingVertical: 12,
+    paddingHorizontal: 14,
     borderRadius: 15,
     alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
     borderColor: "#E3E0DB",
@@ -1036,10 +1044,14 @@ const styles = StyleSheet.create({
   },
 
   applyButton: {
-    flex: 2,
+    flexGrow: 2,
+    flexBasis: 160,
+    minHeight: 48,
     paddingVertical: 12,
+    paddingHorizontal: 14,
     borderRadius: 15,
     alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "#E85D68",
   },
 
@@ -1108,17 +1120,21 @@ const styles = StyleSheet.create({
 
   feedActions: {
     flexDirection: "row",
-    gap: 12,
+    flexWrap: "wrap",
+    gap: 10,
     marginTop: 16,
   },
 
   interestButton: {
-    flex: 1,
-    height: 48,
+    flexGrow: 1,
+    flexBasis: 180,
+    minHeight: 48,
     borderRadius: 14,
     backgroundColor: "#E85D68",
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     shadowColor: "#E85D68",
     shadowOpacity: 0.18,
     shadowRadius: 10,
@@ -1145,8 +1161,11 @@ const styles = StyleSheet.create({
   },
 
   detailsButtonSmall: {
-    paddingHorizontal: 22,
-    height: 48,
+    flexGrow: 1,
+    flexBasis: 110,
+    minHeight: 48,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: "#D8D5CF",

@@ -866,15 +866,17 @@ const styles = StyleSheet.create({
   },
 
   customTypeRow: {
-    height: 51,
+    minHeight: 52,
     borderRadius: 13,
     borderWidth: 1,
     borderColor: "#E85D68",
     backgroundColor: "#FFF8F8",
     marginTop: 9,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
   },
 
   customTypeEmoji: {
@@ -1079,7 +1081,7 @@ const styles = StyleSheet.create({
   /* CREATE */
 
   createButton: {
-    height: 56,
+    minHeight: 56,
     borderRadius: 16,
     backgroundColor: "#171717",
     borderWidth: 1,
@@ -1087,6 +1089,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    width: "100%",
   },
 
   createButtonDisabled: {
